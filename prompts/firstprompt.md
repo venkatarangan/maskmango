@@ -120,6 +120,14 @@ the regional-script labels for those languages (e.g. नाम, पता, ज�
 4. Faces: same fill + noise (no blur; blur is reversible).
 
 ### C2. Review (optional, zero-friction)
+Two explicit user features (requested 2026-12-09, built in Phase 2):
+1. **Undo a single redaction** — in Edit mode, tap/click any automatic mask to un-mask just that
+   one (shown as a dashed outline); tap again to re-mask. Undo/redo (Ctrl/Cmd+Z) also covers it.
+2. **Manual rectangle redaction** — in Edit mode, drag on any area to add a mask (mouse, touch,
+   pen); manual masks get the same fill + noise, can be deleted (×), and survive re-renders.
+Both are reflected in the exported file and respected by Double-check (deliberate un-masks are
+reported as info, not as leaks).
+
 Result appears already redacted. Toolbar: *Show original / Show masked*, tap a box to un-mask,
 draw to add a box, category chips to toggle groups. No "confirm" step required to download.
 
@@ -269,3 +277,4 @@ Test data: **synthetic only** (generated fake IDs with valid checksums) — neve
 | 11 | Framework **Svelte 5** + Vite + TS (match PDFMango) | 2026-12-09 |
 | 12 | Qwen weights from Hugging Face, opt-in only, pinned revision | 2026-12-09 |
 | 13 | PDF DPI default = same as original (fallback 150); Small/Medium/Large override | 2026-12-09 |
+| 14 | Per-item un-mask + manual rectangle masks (Phase 2), Sonnet verifies them and their side effects | 2026-12-09 |
