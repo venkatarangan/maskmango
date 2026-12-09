@@ -1,0 +1,161 @@
+/* Home page layout. The static shell in index.html paints with this before the script loads. */
+#app {
+  min-height: calc(100dvh - var(--appbar-h) - 90px);
+}
+
+.home {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  min-height: calc(100dvh - var(--appbar-h) - 120px);
+  padding: 32px 16px;
+}
+.lede {
+  max-width: 600px;
+  margin: 0;
+  font-size: 15px;
+  line-height: 22px;
+  text-align: center;
+}
+
+.dropzone {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  width: min(560px, 100%);
+  padding: 56px 24px;
+  border: 2px dashed var(--outline-strong);
+  border-radius: var(--radius);
+  background: var(--surface);
+  text-align: center;
+  transition:
+    border-color var(--motion) var(--ease),
+    background-color var(--motion) var(--ease);
+}
+.dropzone.over {
+  border-color: var(--mango);
+  background: var(--mango-tint);
+}
+.dropzone .icon {
+  width: 48px;
+  height: 48px;
+  color: var(--mango-ink);
+}
+.dropzone .btn {
+  min-width: 160px;
+}
+.hint {
+  margin: 0;
+  color: var(--text-2);
+}
+.picked,
+.error {
+  width: min(560px, 100%);
+  margin: 0;
+  padding: 12px 16px;
+  border-radius: var(--radius);
+  overflow-wrap: anywhere;
+}
+.picked {
+  border: 1px solid var(--outline);
+}
+.error {
+  border: 1px solid var(--danger);
+  color: var(--danger);
+}
+
+.privacy {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  max-width: 600px;
+  margin: 0;
+  color: var(--text-2);
+}
+.privacy .icon {
+  width: 20px;
+  height: 20px;
+  margin-top: 0;
+}
+
+/* ---- Settings drawer (native <dialog>) ---- */
+.drawer {
+  position: fixed;
+  inset: 0 0 0 auto;
+  width: min(400px, 100%);
+  max-width: 100%;
+  height: 100dvh;
+  max-height: 100dvh;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-left: 1px solid var(--outline);
+  background: var(--bg);
+  color: var(--text);
+  box-shadow: var(--elev-3);
+}
+.drawer::backdrop {
+  background: var(--scrim);
+}
+.drawer-inner {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+.drawer header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 8px 8px 20px;
+  border-bottom: 1px solid var(--outline);
+}
+.drawer .body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 8px 20px 20px;
+}
+.drawer footer {
+  padding: 12px 20px calc(12px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--outline);
+}
+.drawer h3 {
+  margin: 20px 0 8px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--mango-ink);
+}
+.drawer fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 44px;
+}
+.row input[type='checkbox'] {
+  width: 20px;
+  height: 20px;
+  accent-color: var(--mango);
+}
+.row select {
+  min-height: 36px;
+  padding: 0 8px;
+  border: 1px solid var(--outline-strong);
+  border-radius: 8px;
+  background: var(--bg);
+}
+.row input[type='range'] {
+  width: 140px;
+  accent-color: var(--mango);
+}
+.note {
+  margin: 4px 0 0;
+  color: var(--text-2);
+}

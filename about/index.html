@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>About MaskMango</title>
+    <meta name="description" content="How MaskMango hides personal details in photos and PDFs entirely in your browser, what it can and cannot catch, and how it treats your privacy." />
+    <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#131216" media="(prefers-color-scheme: dark)" />
+    <link rel="icon" type="image/png" href="/favicon.png" />
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
+    <link rel="canonical" href="https://mask.mangoidiots.com/about/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="MaskMango" />
+    <meta property="og:title" content="About MaskMango" />
+    <meta property="og:description" content="How MaskMango hides personal details in photos and PDFs entirely in your browser, what it can and cannot catch, and how it treats your privacy." />
+    <meta property="og:url" content="https://mask.mangoidiots.com/about/" />
+    <link rel="stylesheet" href="/src/styles/base.css" />
+    <link rel="stylesheet" href="/src/styles/about.css" />
+  </head>
+  <body>
+    <header class="appbar">
+      <a class="brand" href="/" aria-label="MaskMango home">
+        <img src="/brand/mangoidiots-logo.png" alt="" width="36" height="36" />
+        <span>MaskMango</span>
+      </a>
+      <nav aria-label="Site">
+        <a href="/about/" aria-current="page">About</a>
+        <a href="https://github.com/venkatarangan/maskmango" rel="noopener">Source code</a>
+      </nav>
+    </header>
+
+    <main class="about">
+      <h1>About MaskMango</h1>
+      <p>
+        MaskMango hides personal details in photos and PDFs: ID numbers, phone numbers, emails, names, addresses, QR codes and
+        faces. It runs entirely in your browser. Your files never leave your device: there is no upload, no account, no ads and
+        no tracking.
+      </p>
+      <p><a class="btn btn-filled" href="/">Open MaskMango</a></p>
+
+      <section aria-labelledby="how">
+        <h2 id="how">How it works</h2>
+        <ol>
+          <li>Drop a photo (JPEG, PNG, WebP) or a PDF onto the page, or press <strong>Choose file</strong>.</li>
+          <li>MaskMango reads the text on your device, using the PDF's own text or on-device OCR, and looks for sensitive items with pattern checks (such as the Aadhaar and card-number checksums) and field labels.</li>
+          <li>The details it finds are painted over with solid colour and noise, so the original pixels are destroyed. PDFs are rebuilt from the masked pages, without a text layer or metadata. Photos are re-saved without EXIF or location data.</li>
+          <li>Download the result, in the same format as the original.</li>
+        </ol>
+      </section>
+
+      <section aria-labelledby="privacy">
+        <h2 id="privacy">Privacy</h2>
+        <ul>
+          <li>Nothing you add is sent anywhere. All the work happens in your browser, and the app's code and models are served from this site alone.</li>
+          <li>No analytics, no cookies, no error-reporting service. Settings are kept in your browser's local storage; your files are never stored.</li>
+          <li>After the first visit the app works offline. You can check this yourself: open your browser's developer tools, watch the Network tab, then go offline and use it.</li>
+        </ul>
+      </section>
+
+      <section aria-labelledby="limits">
+        <h2 id="limits">Limits and disclaimer</h2>
+        <p>
+          Detection is best effort. MaskMango can miss things, especially in poor scans, unusual layouts and handwriting, and it
+          can mask things that are not sensitive. <strong>Always review the result before you share it.</strong> Files can be up
+          to 10 MB, and PDFs up to 50 pages.
+        </p>
+      </section>
+
+      <section aria-labelledby="ai">
+        <h2 id="ai">Built with AI</h2>
+        <p>
+          MaskMango was designed and written with Claude, an AI assistant from Anthropic, and reviewed by its author. It is
+          free software under the MIT licence.
+        </p>
+      </section>
+
+      <section aria-labelledby="source">
+        <h2 id="source">Source code</h2>
+        <p>
+          The full source is on <a href="https://github.com/venkatarangan/maskmango" rel="noopener">GitHub</a>, free to read,
+          use, improve and verify. MaskMango is a <a href="https://mangoidiots.com" rel="noopener">mangoidiots.com</a> project
+          by Venkatarangan Thirumalai, and a sibling of <a href="https://pdf.mangoidiots.com" rel="noopener">PDFMango</a>.
+        </p>
+      </section>
+    </main>
+
+    <footer class="footer">
+      MaskMango v%MASKMANGO_VERSION% · Free and open source (MIT) ·
+      A <a href="https://mangoidiots.com" rel="noopener">mangoidiots.com</a> project
+    </footer>
+  </body>
+</html>

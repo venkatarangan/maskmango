@@ -1,0 +1,101 @@
+/// <reference types="vitest/config" />
+import { defineConfig, type Plugin } from 'vite';
+import { svelte } from '@sveltejs/vite-plugin-svelte';
+import { VitePWA } from 'vite-plugin-pwa';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
+const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')) as { version: string };
+
+// GitHub Pages cannot set headers, so the policy ships as a <meta> tag (spec Part D). It is added to
+// built pages only: the dev server needs inline scripts and a websocket for hot reload.
+// Phase 4 adds the Hugging Face hosts to connect-src, only for the opt-in Qwen download.
+const CSP = [
+  "default-src 'self'",
+  "connect-src 'self' blob: data:",
+  "script-src 'self' 'wasm-unsafe-eval'",
+  "worker-src 'self' blob:",
+  "img-src 'self' blob: data:",
+  "style-src 'self' 'unsafe-inline'",
+  "object-src 'none'",
+  "base-uri 'none'",
+  "form-action 'none'",
+].join('; ');
+
+/** Fills %MASKMANGO_VERSION% in the HTML pages, so the footer always matches package.json. */
+function appVersion(): Plugin {
+  return { name: 'maskmango-version', transformIndexHtml: (html) => html.replaceAll('%MASKMANGO_VERSION%', pkg.version) };
+}
+
+function contentSecurityPolicy(): Plugin {
+  return {
+    name: 'maskmango-csp',
+    apply: 'build',
+    transformIndexHtml: () => [{ tag: 'meta', attrs: { 'http-equiv': 'Content-Security-Policy', content: CSP }, injectTo: 'head-prepend' }],
+  };
+}
+
+export default defineConfig({
+  base: '/',
+  plugins: [
+    svelte(),
+    appVersion(),
+    contentSecurityPolicy(),
+    // Offline support: the service worker precaches the app shell, including /about/. User files are
+    // never cached. Later phases add runtime caches for optional AI assets and language data.
+    VitePWA({
+      registerType: 'autoUpdate',
+      injectRegister: 'script', // external registerSW.js, so the CSP needs no inline script
+      includeAssets: ['favicon.png', 'brand/mangoidiots-logo.png', 'icons/apple-touch-icon.png'],
+      manifest: {
+        name: 'MaskMango',
+        short_name: 'MaskMango',
+        description: 'Hide Aadhaar, PAN, passport numbers, phones, names and addresses in photos and PDFs. Your files never leave your device.',
+        start_url: '/',
+        scope: '/',
+        display: 'standalone',
+        background_color: '#ffffff',
+        theme_color: '#ffffff',
+        icons: [
+          { src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' },
+          { src: '/icons/icon-512.png', sizes: '512x512', type: 'image/png' },
+          { src: '/icons/icon-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+        ],
+        // Web Share Target: the installed app appears in the phone's Share sheet.
+        // Phase 0 declares it only; share-target-sw.js is a stub (real handling is Phase 1).
+        share_target: {
+          action: '/share-target/',
+          method: 'POST',
+          enctype: 'multipart/form-data',
+          params: { files: [{ name: 'file', accept: ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'] }] },
+        },
+      },
+      workbox: {
+        globPatterns: ['**/*.{js,css,html,wasm,png,svg,webmanifest}'],
+        importScripts: ['share-target-sw.js'],
+        navigateFallback: '/index.html',
+        navigateFallbackAllowlist: [/^\/$/],
+        cleanupOutdatedCaches: true,
+        clientsClaim: true, // control the page on the first visit, so it works offline straight away
+        skipWaiting: true,
+      },
+    }),
+  ],
+  define: {
+    __APP_VERSION__: JSON.stringify(pkg.version),
+  },
+  worker: { format: 'es' },
+  build: {
+    target: 'es2022',
+    rollupOptions: {
+      input: {
+        main: resolve(import.meta.dirname, 'index.html'),
+        about: resolve(import.meta.dirname, 'about/index.html'),
+      },
+    },
+  },
+  test: {
+    include: ['tests/unit/**/*.test.ts'],
+    environment: 'node',
+  },
+});

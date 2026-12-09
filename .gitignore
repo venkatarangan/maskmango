@@ -1,0 +1,14 @@
+node_modules/
+dist/
+dev-dist/
+test-results/
+playwright-report/
+*.log
+.DS_Store
+
+# Notes for Claude and build session notes (kept local)
+CLAUDE.md
+session-notes*.md
+
+# Real documents must never be committed; test data is synthetic and generated
+tests/fixtures/real/
