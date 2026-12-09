@@ -1,0 +1,215 @@
+// Review state (spec C2): every finding of every page with an on/off switch, plus the boxes the user
+// draws. It knows nothing about canvases or the DOM, so it is easy to test. Every change is undoable.
+import { config } from '../../config';
+import type { BBox, CategoryId, Finding, FindingSource } from '../detect/types';
+
+/** One thing that is (or can be) masked. */
+export interface ReviewItem {
+  id: number;
+  finding: Finding;
+  /** Masked in the output when true; shown as a dashed outline over the original pixels when false. */
+  enabled: boolean;
+}
+
+export const isManual = (item: ReviewItem) => item.finding.source === 'manual';
+
+/** Grouping key of the summary chips: a finding's category, or "manual" for hand-drawn boxes. */
+export type ChipKey = CategoryId | 'manual';
+export const chipKey = (item: ReviewItem): ChipKey => (isManual(item) ? 'manual' : item.finding.category);
+
+export interface ChipCount {
+  key: ChipKey;
+  /** Items in this group, masked or not. */
+  count: number;
+  /** Items currently masked. */
+  on: number;
+}
+
+type Snapshot = ReviewItem[][]; // per page; items are never mutated, only replaced
+
+const HISTORY_LIMIT = config.review.historyLimit;
+
+export class ReviewModel {
+  private pages: ReviewItem[][];
+  private nextId = 1;
+  private past: Snapshot[] = [];
+  private future: Snapshot[] = [];
+  private listeners = new Set<() => void>();
+  /** Goes up by one on every change (including undo and redo). */
+  version = 0;
+
+  constructor(
+    /** Page sizes in raster pixels: hand-drawn boxes are kept inside them. */
+    private readonly sizes: { width: number; height: number }[],
+    findings: Finding[][],
+  ) {
+    this.pages = findings.map((list) => list.map((finding) => ({ id: this.nextId++, finding, enabled: true })));
+  }
+
+  get pageCount(): number {
+    return this.pages.length;
+  }
+
+  items(page: number): readonly ReviewItem[] {
+    return this.pages[page] ?? [];
+  }
+
+  all(): { page: number; item: ReviewItem }[] {
+    return this.pages.flatMap((items, page) => items.map((item) => ({ page, item })));
+  }
+
+  find(page: number, id: number): ReviewItem | undefined {
+    return this.pages[page]?.find((i) => i.id === id);
+  }
+
+  subscribe(fn: () => void): () => void {
+    this.listeners.add(fn);
+    return () => this.listeners.delete(fn);
+  }
+
+  // ---- reading ----
+
+  /** Items that are masked right now, across all pages. */
+  get maskedCount(): number {
+    return this.pages.reduce((n, items) => n + items.filter((i) => i.enabled).length, 0);
+  }
+
+  /** Items the user (or a category chip) switched off. */
+  get shownCount(): number {
+    return this.pages.reduce((n, items) => n + items.filter((i) => !i.enabled).length, 0);
+  }
+
+  get totalCount(): number {
+    return this.pages.reduce((n, items) => n + items.length, 0);
+  }
+
+  chips(): ChipCount[] {
+    const map = new Map<ChipKey, ChipCount>();
+    for (const items of this.pages) {
+      for (const item of items) {
+        const key = chipKey(item);
+        const c = map.get(key) ?? { key, count: 0, on: 0 };
+        c.count++;
+        if (item.enabled) c.on++;
+        map.set(key, c);
+      }
+    }
+    return [...map.values()].sort((a, b) => b.count - a.count);
+  }
+
+  // ---- history ----
+
+  get canUndo(): boolean {
+    return this.past.length > 0;
+  }
+  get canRedo(): boolean {
+    return this.future.length > 0;
+  }
+
+  private commit(next: Snapshot): void {
+    this.past.push(this.pages);
+    if (this.past.length > HISTORY_LIMIT) this.past.shift();
+    this.future = [];
+    this.pages = next;
+    this.changed();
+  }
+
+  private changed(): void {
+    this.version++;
+    for (const fn of [...this.listeners]) fn();
+  }
+
+  undo(): boolean {
+    const prev = this.past.pop();
+    if (!prev) return false;
+    this.future.push(this.pages);
+    this.pages = prev;
+    this.changed();
+    return true;
+  }
+
+  redo(): boolean {
+    const next = this.future.pop();
+    if (!next) return false;
+    this.past.push(this.pages);
+    this.pages = next;
+    this.changed();
+    return true;
+  }
+
+  // ---- changes ----
+
+  private withPage(page: number, items: ReviewItem[]): Snapshot {
+    return this.pages.map((p, i) => (i === page ? items : p));
+  }
+
+  /** Masks the item when it is shown, shows it when it is masked. */
+  toggleItem(page: number, id: number): boolean {
+    const items = this.pages[page];
+    if (!items?.some((i) => i.id === id)) return false;
+    this.commit(this.withPage(page, items.map((i) => (i.id === id ? { ...i, enabled: !i.enabled } : i))));
+    return true;
+  }
+
+  setItem(page: number, id: number, enabled: boolean): boolean {
+    const item = this.find(page, id);
+    if (!item || item.enabled === enabled) return false;
+    return this.toggleItem(page, id);
+  }
+
+  /** Adds a hand-drawn mask; null when it is empty after clipping to the page. */
+  addManual(page: number, bbox: BBox): ReviewItem | null {
+    const size = this.sizes[page];
+    if (!size) return null;
+    const x0 = Math.max(0, Math.min(size.width, bbox.x));
+    const y0 = Math.max(0, Math.min(size.height, bbox.y));
+    const x1 = Math.max(0, Math.min(size.width, bbox.x + bbox.w));
+    const y1 = Math.max(0, Math.min(size.height, bbox.y + bbox.h));
+    if (x1 - x0 < 1 || y1 - y0 < 1) return null;
+    const item: ReviewItem = { id: this.nextId++, enabled: true, finding: { category: 'custom', bbox: { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }, source: 'manual', confidence: 1 } };
+    this.commit(this.withPage(page, [...this.pages[page], item]));
+    return item;
+  }
+
+  /** Deletes a hand-drawn mask. Findings from the detectors are switched off instead (see toggleItem). */
+  removeManual(page: number, id: number): boolean {
+    const items = this.pages[page];
+    const item = items?.find((i) => i.id === id);
+    if (!item || !isManual(item)) return false;
+    this.commit(this.withPage(page, items.filter((i) => i.id !== id)));
+    return true;
+  }
+
+  /**
+   * Switches a whole chip group on or off for this document: all on if any item is off, otherwise all
+   * off. Settings are not touched.
+   */
+  toggleChip(key: ChipKey): boolean {
+    const members = this.all().filter(({ item }) => chipKey(item) === key);
+    if (!members.length) return false;
+    const target = members.some(({ item }) => !item.enabled);
+    this.commit(this.pages.map((items) => items.map((i) => (chipKey(i) === key && i.enabled !== target ? { ...i, enabled: target } : i))));
+    return true;
+  }
+
+  /** Adds findings found by the double-check as masks. They start switched on. Returns their ids. */
+  addFindings(page: number, findings: Finding[], source: FindingSource = 'verify'): number[] {
+    if (!findings.length || !this.pages[page]) return [];
+    const added: ReviewItem[] = findings.map((f) => ({ id: this.nextId++, enabled: true, finding: { ...f, source } }));
+    this.commit(this.withPage(page, [...this.pages[page], ...added]));
+    return added.map((i) => i.id);
+  }
+
+  /** Adds findings to several pages as one undoable step. */
+  addFindingsMany(byPage: { page: number; findings: Finding[] }[], source: FindingSource = 'verify'): number {
+    const next = this.pages.map((p) => p);
+    let n = 0;
+    for (const { page, findings } of byPage) {
+      if (!next[page] || !findings.length) continue;
+      next[page] = [...next[page], ...findings.map((f) => ({ id: this.nextId++, enabled: true, finding: { ...f, source } }))];
+      n += findings.length;
+    }
+    if (n) this.commit(next);
+    return n;
+  }
+}

@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import { test, expect } from './fixtures';
-import { fixture, maskFile, measure, shrink, type Box } from './helpers';
+import { canvasDark, downloadOutput, fixture, maskFile, measure, shrink, waitForDraw, type Box } from './helpers';
 
 test('shows progress while working, then the masked preview, summary and Download', async ({ page }) => {
   const fx = fixture('ssn-form');
@@ -11,43 +11,37 @@ test('shows progress while working, then the masked preview, summary and Downloa
   await expect(page.getByTestId('summary')).toContainText('6 items masked');
   for (const chip of ['Name 1', 'SSN 1', 'Date of birth 1', 'Phone 1', 'Email 1', 'Address 1']) await expect(page.locator('.chips')).toContainText(chip);
   await expect(page.getByRole('img', { name: 'Masked page 1' })).toBeVisible();
-  await expect(page.getByRole('link', { name: /Download/ })).toHaveAttribute('download', 'ssn-form-masked.webp');
+  await expect(page.getByRole('button', { name: /^Download/ })).toBeVisible();
+  expect((await downloadOutput(page)).filename).toBe('ssn-form-masked.webp');
   await expect(page.getByRole('button', { name: 'Start over' })).toBeVisible();
 });
 
-test('Show original switches to the unmasked image, Start over revokes the preview URLs', async ({ page }) => {
+test('Show original switches to the unmasked image, Start over revokes the download URL', async ({ page }) => {
   const fx = fixture('aadhaar-front');
   await page.goto('/');
   await page.locator('input[type=file]').first().setInputFiles(fx.path);
-  const img = page.locator('.preview img');
-  await expect(img).toBeVisible({ timeout: 55_000 });
-  const maskedSrc = (await img.getAttribute('src'))!;
-  expect(maskedSrc).toMatch(/^blob:/);
+  const canvas = page.getByTestId('page-canvas');
+  await expect(canvas).toBeVisible({ timeout: 55_000 });
+  await waitForDraw(page, 'masked');
+  const name = fx.pii.find((r) => r.category === 'name')!;
+  const region = shrink(name.bbox);
+  expect((await canvasDark(page, [region], fx.width!))[0]).toBeGreaterThan(0.85);
 
   await page.getByRole('switch', { name: 'Show original' }).check();
   await expect(page.getByRole('img', { name: /Original page 1, not masked/ })).toBeVisible();
   await expect(page.getByText('Original, not masked')).toBeVisible();
-  const originalSrc = (await img.getAttribute('src'))!;
-  expect(originalSrc).not.toBe(maskedSrc);
+  await waitForDraw(page, 'original');
   // the original really is unmasked: the card's name region is mostly light again
-  const orig = await page.evaluate(async (u) => {
-    const buf = new Uint8Array(await (await fetch(u)).arrayBuffer());
-    let s = '';
-    for (const b of buf) s += String.fromCharCode(b);
-    return btoa(s);
-  }, originalSrc);
-  const name = fx.pii.find((r) => r.category === 'name')!;
-  const m = await measure(page, { bytes: Buffer.from(orig, 'base64'), mime: fx.mime }, [shrink(name.bbox)]);
-  expect(m.stats[0].dark).toBeLessThan(0.5);
+  expect((await canvasDark(page, [region], fx.width!))[0]).toBeLessThan(0.5);
 
   await page.getByRole('switch', { name: 'Show original' }).uncheck();
   await expect(page.getByRole('img', { name: 'Masked page 1' })).toBeVisible();
 
+  const out = await downloadOutput(page);
+  expect(out.url).toMatch(/^blob:/);
   await page.getByRole('button', { name: 'Start over' }).click();
   await expect(page.getByRole('heading', { name: 'Drop a photo or PDF here' })).toBeVisible();
-  for (const url of [maskedSrc, originalSrc]) {
-    expect(await page.evaluate((u) => fetch(u).then(() => 'alive', () => 'revoked'), url)).toBe('revoked');
-  }
+  expect(await page.evaluate((u) => fetch(u).then(() => 'alive', () => 'revoked'), out.url)).toBe('revoked');
 });
 
 test('Settings are respected: a switched-off category stays visible, an optional one gets masked', async ({ page }) => {
@@ -84,8 +78,8 @@ test('paste: an image from the clipboard is masked', async ({ page }) => {
     dt.items.add(new File([arr], 'image.png', { type: 'image/png' }));
     window.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
   }, fs.readFileSync(fixture('aadhaar-back').path).toString('base64'));
-  await expect(page.getByRole('link', { name: /Download/ })).toBeVisible({ timeout: 55_000 });
-  await expect(page.getByRole('link', { name: /Download/ })).toHaveAttribute('download', 'image-masked.png');
+  await expect(page.getByRole('button', { name: /^Download/ })).toBeVisible({ timeout: 55_000 });
+  expect((await downloadOutput(page)).filename).toBe('image-masked.png');
   await expect(page.getByTestId('summary')).toContainText('Aadhaar 1');
   void fx;
 });
@@ -210,8 +204,8 @@ test('Web Share Target: a shared file is masked, and nothing is left in the cach
   expect(shared).toEqual({ redirected: true, stored: 1 });
 
   await page.goto('/?share=1');
-  await expect(page.getByRole('link', { name: /Download/ })).toBeVisible({ timeout: 55_000 });
-  await expect(page.getByRole('link', { name: /Download/ })).toHaveAttribute('download', 'shared-card-masked.png');
+  await expect(page.getByRole('button', { name: /^Download/ })).toBeVisible({ timeout: 55_000 });
+  expect((await downloadOutput(page)).filename).toBe('shared-card-masked.png');
   expect(new URL(page.url()).search).toBe('');
   expect(await page.evaluate(async () => (await (await caches.open('maskmango-share-v1')).keys()).length)).toBe(0);
 });
@@ -234,7 +228,7 @@ test('phone: a Take photo button appears and feeds the camera input @phone', asy
   const camera = page.locator('input[capture]');
   await expect(camera).toHaveAttribute('accept', 'image/*');
   await camera.setInputFiles(fixture('pan').path);
-  await expect(page.getByRole('link', { name: /Download/ })).toBeVisible({ timeout: 55_000 });
+  await expect(page.getByRole('button', { name: /^Download/ })).toBeVisible({ timeout: 55_000 });
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(overflow).toBeLessThanOrEqual(0);
 });

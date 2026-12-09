@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.2.0 (December 2026)
+
+Review and verify (Phase 2), plus fixes from the review of Phase 1.
+
+- Edit mode: tap a mask to show what is under it (dashed outline) and again to mask it; drag to draw your own masks with mouse, touch or pen (small x to delete); category chips switch a whole category off or on for the file; undo and redo; zoom, fit and scroll; keyboard access (E, Tab, Space, Delete, Ctrl/Cmd+Z).
+- The original pages are kept until Start over; the preview and the download are always rebuilt from them and your current masks. Download prepares the file from the current state.
+- Double-check: opens the real output file again, reads it with a fresh OCR worker and different preprocessing (enlarged, black and white), runs all detectors, and for PDFs checks for text, annotations, attachments, document details and XMP. Residual findings come with a crop from the output and a "Mask these too" button; masks you switched off are reported as information, never as leaks. Settings: "Double-check automatically" runs it in the background.
+- Detection fixes: names starting with initials or short words; addresses that contain a number mid-line or start with one; Aadhaar and card numbers with a stray serial, year, CVV or expiry next to them; dates of birth with spaces or two-digit years; "Account:" labels without "No"; UnionPay cards; MRZ lines with garbled filler characters; S/O lines that carry an address; weaker findings that cover extra words are no longer dropped.
+- PDFs: text-layer word boxes are measured with the item's font and given room between words; values typed into form fields are read and masked; pictures placed on digital pages are OCRed; a bug in the order of successive transforms when locating pictures is fixed.
+- The OCR worker is released on Start over and after the page has been hidden for a while; a shared file is removed from the cache even if reading it fails.
+
 ## 0.1.0 (December 2026)
 
 Core (Phase 1): masking works for photos and PDFs.

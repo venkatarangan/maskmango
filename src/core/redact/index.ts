@@ -86,18 +86,37 @@ export function redactImageData(img: PixelBuffer, rects: IntRect[], fill: [numbe
   }
 }
 
-/** Redacts boxes on a canvas, one region at a time (no full-page ImageData needed). Returns the padded rects used. */
-export function redactCanvas(canvas: AnyCanvas, boxes: BBox[], style: RedactStyle, random: RandomFill = cryptoRandom): IntRect[] {
+/** Fills whole-pixel rects on a canvas with the redaction fill and noise, one region at a time (no full-page ImageData needed). */
+export function redactRects(canvas: AnyCanvas, rects: IntRect[], style: Pick<RedactStyle, 'fill' | 'noise'>, random: RandomFill = cryptoRandom): void {
   const ctx = context2d(canvas, { willReadFrequently: true });
   const fill = parseHex(style.fill);
   const amplitude = config.redaction.noiseAmplitude[style.noise];
-  const rects = boxes.map((b) => padBox(b, style, canvas)).filter((r) => r.w > 0 && r.h > 0);
   for (const r of rects) {
-    const region = ctx.getImageData(r.x, r.y, r.w, r.h);
-    redactImageData(region, [{ x: 0, y: 0, w: r.w, h: r.h }], fill, amplitude, random);
-    ctx.putImageData(region, r.x, r.y);
+    const x = Math.max(0, r.x);
+    const y = Math.max(0, r.y);
+    const w = Math.min(canvas.width, r.x + r.w) - x;
+    const h = Math.min(canvas.height, r.y + r.h) - y;
+    if (w <= 0 || h <= 0) continue;
+    const region = ctx.getImageData(x, y, w, h);
+    redactImageData(region, [{ x: 0, y: 0, w, h }], fill, amplitude, random);
+    ctx.putImageData(region, x, y);
   }
+}
+
+/** Redacts boxes on a canvas, each grown by its padding. Returns the padded rects used. */
+export function redactCanvas(canvas: AnyCanvas, boxes: BBox[], style: RedactStyle, random: RandomFill = cryptoRandom): IntRect[] {
+  const rects = boxes.map((b) => padBox(b, style, canvas)).filter((r) => r.w > 0 && r.h > 0);
+  redactRects(canvas, rects, style, random);
   return rects;
+}
+
+/** A hand-drawn box as whole pixels, clipped to the page. It is masked exactly as drawn (no padding). */
+export function exactRect(box: BBox, bounds: { width: number; height: number }): IntRect {
+  const x0 = Math.max(0, Math.floor(box.x));
+  const y0 = Math.max(0, Math.floor(box.y));
+  const x1 = Math.min(bounds.width, Math.ceil(box.x + box.w));
+  const y1 = Math.min(bounds.height, Math.ceil(box.y + box.h));
+  return { x: x0, y: y0, w: Math.max(0, x1 - x0), h: Math.max(0, y1 - y0) };
 }
 
 /** Every box to mask for the findings whose category is switched on. */

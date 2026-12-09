@@ -1,2 +1,166 @@
-// Double-check: re-scan the redacted output (Phase 2)
-export {};
+// Double-check (spec C3): builds the real output file for the current state, opens THAT FILE again as
+// a stranger would, reads it with a separate OCR worker tuned for sensitivity, runs all the detectors
+// on what it finds, and checks the file's structure. It never changes the document and never blocks
+// the download; "Mask these too" is a separate, explicit step (see `residualFindings`).
+import { config, type CategoryId } from '../../config';
+import { canvasToBlob, context2d, createCanvas, releaseCanvas, type AnyCanvas } from '../canvas';
+import { localeRegion } from '../detect';
+import type { BBox, Finding } from '../detect/types';
+import { CancelledError } from '../load/errors';
+import { wordsFromOcr } from '../load/geometry';
+import type { ReviewDocument } from '../review/document';
+import { analysePage, type Rect } from './analyse';
+
+export interface VerifyCheck {
+  ok: boolean;
+  text: string;
+}
+
+export interface Residual {
+  id: number;
+  /** 0-based page index. */
+  page: number;
+  /** 'visible' = readable text under a mask. */
+  category: CategoryId | 'visible';
+  /** One box per text line, in page pixels. */
+  boxes: BBox[];
+  /** A crop of the OUTPUT page around it (never of the original). */
+  thumb: Blob;
+}
+
+export interface VerifyReport {
+  /** The document's `model.version` the report is about; a different version means the edits moved on. */
+  version: number;
+  residuals: Residual[];
+  checks: VerifyCheck[];
+  /** Items the user chose to show: mentioned, never reported as leaks. */
+  shown: number;
+  pages: number;
+}
+
+export type VerifyStage = 'building' | 'opening' | 'reading' | 'analysing';
+
+export interface VerifyOptions {
+  categories: Record<CategoryId, boolean>;
+  region?: string;
+  signal?: AbortSignal;
+  onProgress?: (stage: VerifyStage, page: number, pages: number) => void;
+}
+
+const abortIf = (signal?: AbortSignal) => {
+  if (signal?.aborted) throw new CancelledError();
+};
+
+/** The output file's pages as canvases, plus the structural checks that apply to its format. */
+async function decodeOutput(doc: ReviewDocument, output: Blob, checks: VerifyCheck[]): Promise<AnyCanvas[]> {
+  if (doc.kind === 'image') {
+    const bitmap = await createImageBitmap(output);
+    const canvas = createCanvas(bitmap.width, bitmap.height);
+    context2d(canvas).drawImage(bitmap, 0, 0);
+    bitmap.close();
+    checks.push(await imageMetadataCheck(output));
+    return [canvas];
+  }
+  const pdf = await import('../load/pdf');
+  const data = new Uint8Array(await output.arrayBuffer());
+  const pdfDoc = await pdf.openPdf(data, async () => null);
+  const canvases: AnyCanvas[] = [];
+  try {
+    let textItems = 0;
+    let annotations = 0;
+    for (let i = 1; i <= pdfDoc.numPages; i++) {
+      const page = await pdfDoc.getPage(i);
+      textItems += (await page.getTextContent()).items.filter((it) => 'str' in it && it.str.trim()).length;
+      annotations += (await page.getAnnotations()).length;
+      // Same pixel grid as the page raster, so boxes line up (the 0.01 keeps rounding from adding a column).
+      const target = doc.size(i - 1);
+      const scale = (target.width - 0.01) / page.getViewport({ scale: 1 }).width;
+      canvases.push((await pdf.renderPage(page, scale)).canvas);
+      page.cleanup();
+    }
+    const attachments = await pdfDoc.getAttachments();
+    const meta = await pdfDoc.getMetadata();
+    const info = (meta.info ?? {}) as Record<string, unknown>;
+    const infoLeft = ['Title', 'Author', 'Subject', 'Keywords'].filter((k) => typeof info[k] === 'string' && (info[k] as string).trim());
+    checks.push(
+      { ok: textItems === 0, text: textItems === 0 ? 'The PDF has no text layer' : `The PDF still has ${textItems} text items` },
+      { ok: annotations === 0 && !(attachments && Object.keys(attachments).length), text: annotations === 0 && !(attachments && Object.keys(attachments).length) ? 'No annotations or attachments' : 'The PDF has annotations or attachments' },
+      { ok: infoLeft.length === 0 && !meta.metadata, text: infoLeft.length === 0 && !meta.metadata ? 'No title, author or other document details' : `The PDF carries document details (${[...infoLeft, ...(meta.metadata ? ['XMP'] : [])].join(', ')})` },
+    );
+  } finally {
+    await pdfDoc.cleanup().catch(() => {});
+    await pdfDoc.loadingTask.destroy().catch(() => {});
+  }
+  return canvases;
+}
+
+/** Looks for an EXIF/XMP block in an image file's first bytes (JPEG APP1, PNG eXIf/iTXt, WebP EXIF/XMP). */
+async function imageMetadataCheck(output: Blob): Promise<VerifyCheck> {
+  const head = new Uint8Array(await output.slice(0, 200_000).arrayBuffer());
+  const text = new TextDecoder('latin1').decode(head);
+  const has = /Exif\0\0|eXIf|XML:com\.adobe\.xmp|http:\/\/ns\.adobe\.com\/xap|EXIF|XMP /.test(text);
+  return { ok: !has, text: has ? 'The image still carries camera or location details' : 'No camera or location details in the image' };
+}
+
+async function crop(page: AnyCanvas, bbox: BBox): Promise<Blob> {
+  const pad = Math.max(8, bbox.h * 0.6);
+  const x = Math.max(0, Math.floor(bbox.x - pad));
+  const y = Math.max(0, Math.floor(bbox.y - pad));
+  const w = Math.max(1, Math.min(page.width, Math.ceil(bbox.x + bbox.w + pad)) - x);
+  const h = Math.max(1, Math.min(page.height, Math.ceil(bbox.y + bbox.h + pad)) - y);
+  const k = Math.min(1, config.verify.thumbMaxWidth / w);
+  const out = createCanvas(w * k, h * k);
+  context2d(out).drawImage(page, x, y, w, h, 0, 0, out.width, out.height);
+  const blob = await canvasToBlob(out, 'image/png');
+  releaseCanvas(out);
+  return blob;
+}
+
+export async function doubleCheck(doc: ReviewDocument, options: VerifyOptions): Promise<VerifyReport> {
+  const { signal, onProgress } = options;
+  const pages = doc.pageCount;
+  // What was masked and what was shown on purpose, as of now.
+  const version = doc.model.version;
+  const rects = Array.from({ length: pages }, (_, i) => doc.rects(i));
+  const shown = doc.model.shownCount;
+
+  onProgress?.('building', 0, pages);
+  const output = await doc.buildOutput();
+  abortIf(signal);
+
+  onProgress?.('opening', 0, pages);
+  const checks: VerifyCheck[] = [];
+  const canvases = await decodeOutput(doc, output, checks);
+  try {
+    abortIf(signal);
+    const { recognizeIndependent } = await import('../ocr');
+    const v = config.verify;
+    const ocr = await recognizeIndependent(canvases, { upscale: v.upscale, binarise: v.binarise, maxLongEdge: v.maxLongEdge }, (done, total) => onProgress?.('reading', done, total), signal);
+
+    onProgress?.('analysing', pages, pages);
+    const region = options.region ?? localeRegion();
+    const residuals: Residual[] = [];
+    let id = 1;
+    for (let p = 0; p < pages; p++) {
+      const words = wordsFromOcr(ocr[p] ?? []);
+      const masked: Rect[] = rects[p].filter((r) => r.enabled).map((r) => r.rect);
+      const showing: Rect[] = rects[p].filter((r) => !r.enabled).map((r) => r.rect);
+      const { residuals: found } = analysePage({ words, masked, shown: showing }, { categories: options.categories, region });
+      for (const r of found) residuals.push({ id: id++, page: p, category: r.category, boxes: r.boxes, thumb: await crop(canvases[p], r.bbox) });
+    }
+    return { version, residuals, checks, shown, pages };
+  } finally {
+    canvases.forEach(releaseCanvas);
+  }
+}
+
+/** What "Mask these too" adds to the document: one box finding per text line of each residual. */
+export function residualFindings(residuals: Residual[]): { page: number; findings: Finding[] }[] {
+  const byPage = new Map<number, Finding[]>();
+  for (const r of residuals) {
+    const list = byPage.get(r.page) ?? [];
+    for (const bbox of r.boxes) list.push({ category: r.category === 'visible' ? 'custom' : r.category, bbox, source: 'verify', confidence: 0.9 });
+    byPage.set(r.page, list);
+  }
+  return [...byPage].map(([page, findings]) => ({ page, findings }));
+}

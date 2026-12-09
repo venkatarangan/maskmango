@@ -47,15 +47,40 @@ export interface Processed {
   bytes: Buffer;
 }
 
+/** Presses Download and returns the file the browser receives (built from the current masks). */
+export async function downloadOutput(page: Page): Promise<{ bytes: Buffer; filename: string; url: string }> {
+  const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: /^Download/ }).click()]);
+  return { bytes: fs.readFileSync(await download.path()), filename: download.suggestedFilename(), url: download.url() };
+}
+
 /** Uploads a file, waits for the result screen, downloads the masked file. */
 export async function maskFile(page: Page, file: string | { name: string; mimeType: string; buffer: Buffer }): Promise<Processed> {
   await page.locator('input[type=file]').first().setInputFiles(file);
-  await expect(page.getByRole('link', { name: /Download/ })).toBeVisible({ timeout: 55_000 });
+  await expect(page.getByRole('button', { name: /^Download/ })).toBeVisible({ timeout: 55_000 });
   const summary = (await page.getByTestId('summary').innerText()).replace(/\s+/g, ' ').trim();
   const chips = await page.locator('.chips .chip').allInnerTexts();
-  const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('link', { name: /Download/ }).click()]);
-  const bytes = fs.readFileSync(await download.path());
-  return { summary, chips, filename: download.suggestedFilename(), bytes };
+  const { bytes, filename } = await downloadOutput(page);
+  return { summary, chips, filename, bytes };
+}
+
+/** Waits until the viewer has drawn the current masks (the canvas says which state it shows). */
+export async function waitForDraw(page: Page, mode: 'masked' | 'original' = 'masked'): Promise<void> {
+  await page.waitForTimeout(150);
+  await expect(page.getByTestId('page-canvas')).toHaveAttribute('data-drawn', new RegExp(`:${mode}$`));
+}
+
+/** Share of dark pixels in boxes (given in page-raster pixels) of the viewer's canvas. */
+export async function canvasDark(page: Page, boxes: Box[], rasterWidth: number): Promise<number[]> {
+  return page.getByTestId('page-canvas').evaluate((c: HTMLCanvasElement, args) => {
+    const k = c.width / args.rasterWidth;
+    const ctx = c.getContext('2d')!;
+    return args.boxes.map((b) => {
+      const d = ctx.getImageData(Math.round(b.x * k), Math.round(b.y * k), Math.max(1, Math.round(b.w * k)), Math.max(1, Math.round(b.h * k))).data;
+      let dark = 0;
+      for (let i = 0; i < d.length; i += 4) if (0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2] < 90) dark++;
+      return dark / (d.length / 4);
+    });
+  }, { boxes, rasterWidth });
 }
 
 export interface RegionStats {

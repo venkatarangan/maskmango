@@ -80,7 +80,31 @@ export const config = {
     sameLineFactor: 0.6, // words whose centres differ by less than this x height share a line
   },
 
-  verify: { auto: false },
+  // Review (Phase 2): editing the masks of a finished document.
+  review: {
+    // Original page rasters are held as bitmaps up to this many pixels in total (4 bytes each); further
+    // pages are kept as lossless PNGs and decoded when needed.
+    keepBitmapPixels: 48_000_000,
+    minBoxPx: 6, // a drawn box must be at least this many screen pixels wide and tall
+    hitSlopPx: 4, // extra reach (screen pixels) around a mask for taps
+    zoomSteps: [1, 1.5, 2, 3, 4],
+    displayMaxPixels: 16_000_000, // size limit of the on-screen canvas
+    redrawDebounceMs: 60,
+    prebuildDelayMs: 1500, // the download file is prepared in the background this long after the last edit
+    historyLimit: 200,
+  },
+
+  // Double-check (spec C3): the output file is read again with a second OCR pass tuned for sensitivity.
+  verify: {
+    auto: false,
+    upscale: 1.5, // the output page is enlarged this much before OCR...
+    binarise: true, // ...and turned into pure black and white
+    maxLongEdge: 4200, // OCR input is capped at this many pixels on its long edge
+    leakConfidence: 60, // an OCR word above this confidence under a mask means text shows through
+    leakOverlap: 0.3, // share of the word that must lie on the mask
+    excludeOverlap: 0.3, // a finding mostly inside a region the user chose to show is not reported
+    thumbMaxWidth: 360,
+  },
   theme: 'system' as 'system' | 'light' | 'dark',
 
   // Spec B1. `defaultOn` categories are masked unless the visitor turns them off.

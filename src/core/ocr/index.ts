@@ -5,7 +5,9 @@ import { createWorker, OEM, type Worker as TesseractWorker } from 'tesseract.js'
 import { simd, relaxedSimd } from 'wasm-feature-detect';
 import { config } from '../../config';
 import { canvasToBlob, context2d, createCanvas, releaseCanvas, type AnyCanvas } from '../canvas';
+import { CancelledError } from '../load/errors';
 import type { RawWord } from '../load/geometry';
+import { binariseRgba } from './binarise';
 
 const base = import.meta.env.BASE_URL.replace(/\/$/, '');
 export const OCR_PATHS = {
@@ -47,14 +49,18 @@ let worker: Promise<TesseractWorker> | null = null;
 let busy = 0; // recognitions in flight
 let onProgress: ((fraction: number) => void) | null = null;
 
-function getWorker(): Promise<TesseractWorker> {
-  worker ??= createWorker(config.ocr.languages.join('+'), OEM.LSTM_ONLY, {
+function makeWorker(logger: (m: { status: string; progress: number }) => void): Promise<TesseractWorker> {
+  return createWorker(config.ocr.languages.join('+'), OEM.LSTM_ONLY, {
     ...OCR_PATHS,
     workerBlobURL: false, // start the worker straight from our own file, not from a blob: URL
     cacheMethod: 'none', // the service worker already caches the data; no copy in IndexedDB
-    logger: (m: { status: string; progress: number }) => {
-      if (m.status === 'recognizing text') onProgress?.(m.progress);
-    },
+    logger,
+  });
+}
+
+function getWorker(): Promise<TesseractWorker> {
+  worker ??= makeWorker((m) => {
+    if (m.status === 'recognizing text') onProgress?.(m.progress);
   }).catch((err) => {
     worker = null;
     throw err;
@@ -77,9 +83,16 @@ export function ocrScale(width: number, height: number): number {
   return 1;
 }
 
+export interface PrepareOptions {
+  /** OCR pixels per source pixel; default is `ocrScale` (reduce big images, enlarge tiny ones). */
+  scale?: number;
+  /** Turn the page into pure black and white (Otsu threshold). */
+  binarise?: boolean;
+}
+
 /** Grayscale copy at OCR size, encoded as PNG (what Tesseract reads fastest). */
-export async function prepareForOcr(source: AnyCanvas): Promise<OcrPrepared> {
-  const scale = ocrScale(source.width, source.height);
+export async function prepareForOcr(source: AnyCanvas, options: PrepareOptions = {}): Promise<OcrPrepared> {
+  const scale = options.scale ?? ocrScale(source.width, source.height);
   const w = Math.max(1, Math.round(source.width * scale));
   const h = Math.max(1, Math.round(source.height * scale));
   const canvas = createCanvas(w, h);
@@ -88,15 +101,40 @@ export async function prepareForOcr(source: AnyCanvas): Promise<OcrPrepared> {
   ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(source, 0, 0, w, h);
   const img = ctx.getImageData(0, 0, w, h);
-  const d = img.data;
-  for (let i = 0; i < d.length; i += 4) {
-    const y = (d[i] * 77 + d[i + 1] * 150 + d[i + 2] * 29) >> 8;
-    d[i] = d[i + 1] = d[i + 2] = y;
+  if (options.binarise) binariseRgba(img.data);
+  else {
+    const d = img.data;
+    for (let i = 0; i < d.length; i += 4) {
+      const y = (d[i] * 77 + d[i + 1] * 150 + d[i + 2] * 29) >> 8;
+      d[i] = d[i + 1] = d[i + 2] = y;
+    }
   }
   ctx.putImageData(img, 0, 0);
   const blob = await canvasToBlob(canvas, 'image/png');
   releaseCanvas(canvas);
   return { blob, scale };
+}
+
+type RecognizeData = Awaited<ReturnType<TesseractWorker['recognize']>>['data'];
+
+/** Words of a Tesseract result as boxes in source pixels (`scale` OCR pixels per source pixel). */
+function wordsOf(data: RecognizeData, scale: number): RawWord[] {
+  const out: RawWord[] = [];
+  let line = 0;
+  for (const block of data.blocks ?? []) {
+    for (const para of block.paragraphs) {
+      for (const l of para.lines) {
+        for (const word of l.words) {
+          const text = word.text.trim();
+          if (!text) continue;
+          const { x0, y0, x1, y1 } = word.bbox;
+          out.push({ text, conf: word.confidence, line, bbox: { x: x0 / scale, y: y0 / scale, w: (x1 - x0) / scale, h: (y1 - y0) / scale } });
+        }
+        line++;
+      }
+    }
+  }
+  return out;
 }
 
 /** Recognise text on a full-resolution canvas; boxes come back in that canvas's pixel coordinates. */
@@ -108,25 +146,56 @@ export async function recognize(source: AnyCanvas, progress?: (fraction: number)
     const w = await getWorker();
     onProgress = progress ?? null;
     const { data } = await w.recognize(blob, {}, { blocks: true });
-    const out: RawWord[] = [];
-    let line = 0;
-    for (const block of data.blocks ?? []) {
-      for (const para of block.paragraphs) {
-        for (const l of para.lines) {
-          for (const word of l.words) {
-            const text = word.text.trim();
-            if (!text) continue;
-            const { x0, y0, x1, y1 } = word.bbox;
-            out.push({ text, conf: word.confidence, line, bbox: { x: x0 / scale, y: y0 / scale, w: (x1 - x0) / scale, h: (y1 - y0) / scale } });
-          }
-          line++;
-        }
-      }
-    }
-    return out;
+    return wordsOf(data, scale);
   } finally {
     onProgress = null;
     busy--;
+  }
+}
+
+export interface IndependentOptions {
+  /** Enlarge each page by this factor first (capped by `maxLongEdge`). */
+  upscale: number;
+  binarise: boolean;
+  maxLongEdge: number;
+}
+
+/**
+ * Reads pages with a worker of its own that exists only for this call: nothing is shared with the
+ * main OCR worker (no leftover state, no leftover image), and the pages are preprocessed differently
+ * (enlarged, black and white) for higher sensitivity. Used by Double-check. Aborting stops the worker.
+ */
+export async function recognizeIndependent(
+  pages: AnyCanvas[],
+  options: IndependentOptions,
+  progress?: (done: number, total: number) => void,
+  signal?: AbortSignal,
+): Promise<RawWord[][]> {
+  const w = await makeWorker(() => {});
+  const stop = () => void w.terminate().catch(() => {});
+  signal?.addEventListener('abort', stop, { once: true });
+  try {
+    const out: RawWord[][] = [];
+    for (let i = 0; i < pages.length; i++) {
+      if (signal?.aborted) throw new CancelledError();
+      progress?.(i, pages.length);
+      const page = pages[i];
+      const long = Math.max(page.width, page.height);
+      const scale = Math.min(options.upscale, options.maxLongEdge / long);
+      const { blob, scale: used } = await prepareForOcr(page, { scale, binarise: options.binarise });
+      try {
+        const { data } = await w.recognize(blob, {}, { blocks: true });
+        out.push(wordsOf(data, used));
+      } catch (err) {
+        if (signal?.aborted) throw new CancelledError();
+        throw err;
+      }
+    }
+    progress?.(pages.length, pages.length);
+    return out;
+  } finally {
+    signal?.removeEventListener('abort', stop);
+    await w.terminate().catch(() => {});
   }
 }
 
