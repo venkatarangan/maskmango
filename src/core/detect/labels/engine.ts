@@ -167,8 +167,13 @@ function belowLine(idx: LabelIndex, occ: LabelOcc): Line | null {
 
 const hasDigit = (t: string) => /\d/.test(t);
 const NAME_STOP = new Set(['of', 'the', 'and', 'as', 'per', 'on', 'is', 'no', 'not', 'to', 'for', 'in', 'at', 'by', 'a']);
+const lettersOf = (t: string) => t.replace(/[^\p{L}]/gu, '');
 
-/** Clean the words of a name value: letters only, stop at digits or a known label. */
+/**
+ * Clean the words of a name value: letters only, stop at digits or a known label. A leading stop word
+ * ("the", "per", "not"...) means the text after the label is a sentence, not a name; but only words of
+ * three or more letters count, so initials ("A. K. Sharma") and short names ("On Kumar") are kept.
+ */
 function nameWords(words: Word[], def: LabelDef): Word[] {
   const out: Word[] = [];
   const limit = def.maxWords ?? 6;
@@ -181,26 +186,37 @@ function nameWords(words: Word[], def: LabelDef): Word[] {
     if (out.length >= limit) break;
   }
   if (!out.length) return out;
-  const first = out[0].text.replace(/[^\p{L}]/gu, '').toLowerCase();
-  if (!first || NAME_STOP.has(first)) return [];
-  if (!out.some((w) => /\p{L}{2,}/u.test(w.text))) return [];
+  const first = lettersOf(out[0].text).toLowerCase();
+  if (!first) return [];
+  if (first.length >= 3 && NAME_STOP.has(first)) return [];
+  if (!out.some((w) => lettersOf(w.text))) return [];
+  // A lone stop word or a lone initial ("Name: No", "Name: A") is a blank field, not a name.
+  if (out.length === 1 && (NAME_STOP.has(first) || first.length < 2)) return [];
   return out;
 }
 
-const PIN_OR_ZIP = /(?<![\d-])(?:\d{6}|\d{5}(?:-\d{4})?)(?![\d-])/;
+const COUNTRY = '(?:india|usa|u\\.s\\.a?\\.?|us|united\\s+states(?:\\s+of\\s+america)?|uk|u\\.k\\.|united\\s+kingdom|canada|australia)';
+/** A PIN (6 digits, or "560 001") or US ZIP (5, or ZIP+4) that closes a line, optionally followed by a country. */
+const PIN_OR_ZIP_AT_END = new RegExp(`(?<![\\d-])(?:\\d{6}|\\d{3}\\s\\d{3}|\\d{5}(?:-\\d{4})?)[.,;]?(?:[\\s,]+${COUNTRY}[.,;]?)?\\s*$`, 'iu');
+const endsWithPin = (words: Word[]) => PIN_OR_ZIP_AT_END.test(words.map((w) => w.text).join(' '));
 
-/** Address: the rest of the label's line, then following lines until a PIN/ZIP line, a gap or the cap. */
-function addressWords(idx: LabelIndex, occ: LabelOcc, next: LabelOcc | undefined): Word[] {
+/**
+ * Address: the rest of the label's line, then following lines until a line that ends in a PIN/ZIP, a
+ * gap or the cap. A number in the middle of a line ("Flat 10001, MG Road", "123456 Main Street") does
+ * not end the address, only a PIN/ZIP that is the last thing on a line does. `closed` tells whether a
+ * PIN/ZIP ended it. `firstLine` replaces the label's own line value (used for the part after "S/O name,").
+ */
+function collectAddress(idx: LabelIndex, occ: LabelOcc, next: LabelOcc | undefined, firstLine?: Word[]): { words: Word[]; closed: boolean } {
   const { addressMaxLines, addressLineGapFactor } = config.detect;
   const out: Word[] = [];
   const startLine = idx.lines[occ.line];
-  const first = sameLineValue(idx, occ, next);
+  const first = firstLine ?? sameLineValue(idx, occ, next);
   let linesTaken = 0;
   let prev = startLine;
   if (first.length) {
     out.push(...first);
     linesTaken++;
-    if (PIN_OR_ZIP.test(first.map((w) => w.text).join(' '))) return out;
+    if (endsWithPin(first)) return { words: out, closed: true };
   }
   const minX = occ.bbox.x - startLine.height * 2;
   for (let j = occ.line + 1; j < idx.lines.length && linesTaken < addressMaxLines; j++) {
@@ -215,10 +231,12 @@ function addressWords(idx: LabelIndex, occ: LabelOcc, next: LabelOcc | undefined
     out.push(...words);
     linesTaken++;
     prev = l;
-    if (PIN_OR_ZIP.test(words.map((w) => w.text).join(' '))) break;
+    if (endsWithPin(words)) return { words: out, closed: true };
   }
-  return out;
+  return { words: out, closed: false };
 }
+
+const addressWords = (idx: LabelIndex, occ: LabelOcc, next: LabelOcc | undefined): Word[] => collectAddress(idx, occ, next).words;
 
 /** Findings from every value-bearing label on the page (names, addresses and the optional categories). */
 export function labelFindings(idx: LabelIndex, enabled: (c: string) => boolean): Finding[] {
@@ -247,6 +265,13 @@ export function labelFindings(idx: LabelIndex, enabled: (c: string) => boolean):
       }
       if (!words.length) return;
       findings.push({ category: def.category, wordIds: words.map((w) => w.id), source: 'label', confidence: def.kind === 'name' || def.kind === 'address' ? 0.75 : 0.7 });
+      // "S/O Name, 12 Fake Street, Town 560001" without an Address label: what follows the name's comma
+      // (and the lines below it) is an address when it runs on to a PIN/ZIP.
+      if (def.id === 'name-so' && enabled('address') && words.length && /[,;]$/.test(words[words.length - 1].text)) {
+        const rest = sameLineValue(idx, occ, next).slice(words.length);
+        const addr = collectAddress(idx, occ, next, rest);
+        if (addr.closed && addr.words.length) findings.push({ category: 'address', wordIds: addr.words.map((w) => w.id), source: 'label', confidence: 0.7 });
+      }
     });
   });
   return findings;

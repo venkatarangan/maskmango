@@ -64,14 +64,22 @@ export interface TextItemLike {
   height: number;
 }
 
+/** Width of a string in any consistent unit (e.g. canvas measureText at a fixed font size). */
+export type TextMeasure = (text: string) => number;
+
 const ASCENT = 0.88; // of the font size, above the baseline
 const DESCENT = 0.22; // below it
+/** Words cut out of a multi-word item get this much room on each inner side (in em), to absorb width drift. */
+export const WORD_PAD_EM = 0.3;
 
 /**
  * Words of one text-layer item as boxes in page pixels. `viewport` is the pdf.js viewport transform
- * (page rotation and scale). Each word gets its share of the item's width by glyph-width weights.
+ * (page rotation and scale). Each word gets its share of the item's width: from `measure` (canvas
+ * measureText with the item's font) when given and usable, else from rough Helvetica-like glyph weights.
+ * The item's own start and end are exact; the edges between words get ~0.3 em of extra room, because
+ * the real font's widths differ from what we measure and a mask must not stop short of a glyph.
  */
-export function textItemWords(item: TextItemLike, viewport: number[]): RawWord[] {
+export function textItemWords(item: TextItemLike, viewport: number[], measure?: TextMeasure): RawWord[] {
   const [a, b, c, d, e, f] = item.transform;
   const lenX = Math.hypot(a, b) || 1;
   const lenY = Math.hypot(c, d) || 1;
@@ -79,26 +87,46 @@ export function textItemWords(item: TextItemLike, viewport: number[]): RawWord[]
   const uy: [number, number] = [c / lenY, d / lenY];
   const em = item.height || lenY;
   const chars = [...item.str];
-  const total = chars.reduce((s, ch) => s + charWeight(ch), 0) || 1;
-  const out: RawWord[] = [];
 
-  let pos = 0; // weight consumed so far
-  let i = 0;
-  while (i < chars.length) {
+  // Position (0..1 of the item's width) at each character boundary.
+  let fraction: (n: number) => number;
+  const fullWidth = measure ? measure(item.str) : 0;
+  if (measure && Number.isFinite(fullWidth) && fullWidth > 0) {
+    const cache = new Map<number, number>();
+    fraction = (n) => {
+      if (n <= 0) return 0;
+      if (n >= chars.length) return 1;
+      let v = cache.get(n);
+      if (v === undefined) {
+        v = Math.min(1, Math.max(0, measure(chars.slice(0, n).join('')) / fullWidth));
+        cache.set(n, v);
+      }
+      return v;
+    };
+  } else {
+    const prefix = [0];
+    for (const ch of chars) prefix.push(prefix[prefix.length - 1] + charWeight(ch));
+    const total = prefix[prefix.length - 1] || 1;
+    fraction = (n) => prefix[Math.min(Math.max(n, 0), chars.length)] / total;
+  }
+
+  // Word spans as [first char, end char).
+  const spans: [number, number][] = [];
+  for (let i = 0; i < chars.length; ) {
     if (/\s/.test(chars[i])) {
-      pos += charWeight(chars[i]);
       i++;
       continue;
     }
-    const start = pos;
-    let text = '';
-    while (i < chars.length && !/\s/.test(chars[i])) {
-      text += chars[i];
-      pos += charWeight(chars[i]);
-      i++;
-    }
-    const s0 = (start / total) * item.width;
-    const s1 = (pos / total) * item.width;
+    const start = i;
+    while (i < chars.length && !/\s/.test(chars[i])) i++;
+    spans.push([start, i]);
+  }
+
+  const out: RawWord[] = [];
+  const pad = spans.length > 1 ? WORD_PAD_EM * em : 0;
+  spans.forEach(([i0, i1], k) => {
+    const s0 = Math.max(0, fraction(i0) * item.width - (k > 0 ? pad : 0));
+    const s1 = Math.min(item.width, fraction(i1) * item.width + (k < spans.length - 1 ? pad : 0));
     const corners: [number, number][] = [];
     for (const s of [s0, s1]) {
       for (const up of [-DESCENT * em, ASCENT * em]) {
@@ -111,8 +139,8 @@ export function textItemWords(item: TextItemLike, viewport: number[]): RawWord[]
     const ys = corners.map((p) => p[1]);
     const x = Math.min(...xs);
     const y = Math.min(...ys);
-    out.push({ text, bbox: { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y } });
-  }
+    out.push({ text: chars.slice(i0, i1).join(''), bbox: { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y } });
+  });
   return out;
 }
 

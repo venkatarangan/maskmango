@@ -7,14 +7,14 @@ const SHARE_KEY = '/__shared-file__';
 export async function takeSharedFile(): Promise<File | null> {
   if (typeof caches === 'undefined') return null;
   const shared = new URL(location.href).searchParams.has('share');
+  let cache: Cache | undefined;
   try {
     if (!shared) {
       await caches.delete(SHARE_CACHE); // a file left over from an interrupted share
       return null;
     }
-    const cache = await caches.open(SHARE_CACHE);
+    cache = await caches.open(SHARE_CACHE);
     const res = await cache.match(SHARE_KEY);
-    await cache.delete(SHARE_KEY);
     history.replaceState(null, '', location.pathname);
     if (!res) return null;
     const blob = await res.blob();
@@ -22,5 +22,9 @@ export async function takeSharedFile(): Promise<File | null> {
     return new File([blob], name, { type: res.headers.get('content-type') ?? blob.type });
   } catch {
     return null;
+  } finally {
+    // Whatever happened above (even if the cache read threw), the shared file does not stay stored.
+    await cache?.delete(SHARE_KEY).catch(() => {});
+    if (shared) await caches.delete(SHARE_CACHE).catch(() => {});
   }
 }

@@ -9,7 +9,7 @@ import { maskedFileName } from './export/filename';
 import { buildPdf, type PdfPage } from './export/pdf';
 import { CancelledError } from './load/errors';
 import { dropDuplicateOcr, groupIntoLines, wordsFromOcr } from './load/geometry';
-import { hasLargeImage, resolveDpi } from './load/dpi';
+import { hasLargeImage, ocrImageRegions, resolveDpi } from './load/dpi';
 import { boxesForFindings, redactCanvas } from './redact';
 
 export interface ProcessSettings {
@@ -148,14 +148,22 @@ async function processPdf(file: File, opts: ProcessOptions): Promise<ProcessResu
       const scale = pdf.safeScale(info.widthPt, info.heightPt, dpi);
       const { canvas, transform } = await pdf.renderPage(page, scale);
       try {
-        // Text layer first; OCR when it is nearly empty or a big picture covers the page.
-        const layerWords = pdf.textLayerWords(text, transform);
-        const needsOcr = info.textChars < config.ocr.pdfMinTextChars || scanned;
+        // Text layer first (plus typed-in form fields); OCR when it is nearly empty or a big picture covers
+        // the page, and over smaller placed pictures (a pasted ID photo) when there are only a few.
+        const layerWords = [...pdf.textLayerWords(text, transform), ...(await pdf.formFieldWords(page, transform))];
+        const wholePage = info.textChars < config.ocr.pdfMinTextChars || scanned;
+        const regions = wholePage ? [] : ocrImageRegions(info.images, transform, canvas);
+        const ocrProgress = (fraction: number) => onProgress?.({ stage: 'reading', page: i, pages: n, fraction });
         let words: Word[];
-        if (needsOcr) {
+        if (wholePage || regions.length > config.ocr.pdfMaxImageRegions) {
           usedOcr = true;
           const { recognize } = await import('./ocr');
-          const ocr = await recognize(canvas, (fraction) => onProgress?.({ stage: 'reading', page: i, pages: n, fraction }));
+          const ocr = await recognize(canvas, ocrProgress);
+          words = groupIntoLines([...layerWords, ...dropDuplicateOcr(layerWords, ocr)]);
+        } else if (regions.length) {
+          usedOcr = true;
+          const { recognizeRegions } = await import('./ocr');
+          const ocr = await recognizeRegions(canvas, regions, ocrProgress);
           words = groupIntoLines([...layerWords, ...dropDuplicateOcr(layerWords, ocr)]);
         } else words = groupIntoLines(layerWords);
         checkAbort(signal);

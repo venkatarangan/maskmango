@@ -6,7 +6,7 @@ import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import { config } from '../../config';
 import { createCanvas, context2d, type AnyCanvas } from '../canvas';
 import { scanImages, type OpsTable, type PageImages } from './dpi';
-import { textItemWords, type RawWord } from './geometry';
+import { charWeight, textItemWords, type RawWord, type TextMeasure } from './geometry';
 import { UserError } from './errors';
 
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
@@ -78,17 +78,99 @@ export async function renderPage(page: PDFPageProxy, scale: number): Promise<{ c
   const ctx = context2d(canvas);
   ctx.fillStyle = '#ffffff';
   ctx.fillRect(0, 0, canvas.width, canvas.height);
+  // ENABLE_STORAGE draws every annotation, form fields included, with their current values, so what
+  // is typed into a filled form is in the raster that gets masked (and in the verification render).
   // pdf.js types want an HTMLCanvasElement; it also draws to an OffscreenCanvas.
-  await page.render({ canvasContext: ctx as CanvasRenderingContext2D, canvas: canvas as HTMLCanvasElement, viewport }).promise;
+  await page.render({ canvasContext: ctx as CanvasRenderingContext2D, canvas: canvas as HTMLCanvasElement, viewport, annotationMode: pdfjs.AnnotationMode.ENABLE_STORAGE }).promise;
   return { canvas, transform: viewport.transform };
 }
 
+type TextContentLike = Awaited<ReturnType<PDFPageProxy['getTextContent']>>;
+
+const MEASURE_SIZE = 100; // measure at a large size so rounding does not matter
+
+/**
+ * measureText-based width function for a font family, or undefined when no canvas is available.
+ * pdf.js reports a CSS-style family for each font (the embedded font when it could be loaded, else a
+ * fallback such as sans-serif), which is what the canvas measures with.
+ */
+function measurer(family: string | undefined): TextMeasure | undefined {
+  try {
+    const ctx = context2d(createCanvas(1, 1)) as { font: string; measureText(t: string): { width: number } };
+    ctx.font = `${MEASURE_SIZE}px ${family || 'sans-serif'}`;
+    return (text) => ctx.measureText(text).width;
+  } catch {
+    return undefined;
+  }
+}
+
 /** The text layer as word boxes in the page raster's coordinates. */
-export function textLayerWords(text: Awaited<ReturnType<PDFPageProxy['getTextContent']>>, transform: number[]): RawWord[] {
+export function textLayerWords(text: TextContentLike, transform: number[]): RawWord[] {
   const out: RawWord[] = [];
+  const measures = new Map<string, TextMeasure | undefined>();
   for (const item of text.items) {
     if (!('str' in item) || !item.str.trim()) continue;
-    out.push(...textItemWords({ str: item.str, transform: item.transform, width: item.width, height: item.height }, transform));
+    const family = text.styles?.[item.fontName]?.fontFamily;
+    const key = family ?? '';
+    if (!measures.has(key)) measures.set(key, measurer(family));
+    out.push(...textItemWords({ str: item.str, transform: item.transform, width: item.width, height: item.height }, transform, measures.get(key)));
   }
+  return out;
+}
+
+/**
+ * Values typed into form fields (text boxes, drop-downs). They are not part of the page's text layer,
+ * so they are read from the widget annotations and placed in each field's rectangle: one word per
+ * space-separated token, one row per line of a multi-line value. Boxes are rough (the rectangle, not
+ * the glyphs), which only means the mask is a little generous.
+ */
+export async function formFieldWords(page: PDFPageProxy, transform: number[]): Promise<RawWord[]> {
+  let annotations: unknown[];
+  try {
+    annotations = (await page.getAnnotations({ intent: 'display' })) as unknown[];
+  } catch {
+    return [];
+  }
+  const out: RawWord[] = [];
+  for (const raw of annotations) {
+    const a = raw as { subtype?: string; fieldType?: string; fieldValue?: unknown; rect?: number[]; hidden?: boolean };
+    if (a.subtype !== 'Widget' || a.hidden || !a.rect || a.rect.length < 4) continue;
+    if (a.fieldType !== 'Tx' && a.fieldType !== 'Ch') continue; // check boxes and radio buttons hold no text
+    const value = Array.isArray(a.fieldValue) ? a.fieldValue.join('\n') : typeof a.fieldValue === 'string' ? a.fieldValue : '';
+    out.push(...fieldValueWords(value, a.rect, transform));
+  }
+  return out;
+}
+
+/** Words of one field value laid out inside its rectangle (PDF user space) as boxes in raster pixels. */
+export function fieldValueWords(value: string, rect: number[], transform: number[]): RawWord[] {
+  const rows = value.split(/\r\n|\r|\n/).filter((r) => r.trim());
+  if (!rows.length) return [];
+  const xs: number[] = [];
+  const ys: number[] = [];
+  for (const [px, py] of [[rect[0], rect[1]], [rect[2], rect[3]]] as [number, number][]) {
+    xs.push(transform[0] * px + transform[2] * py + transform[4]);
+    ys.push(transform[1] * px + transform[3] * py + transform[5]);
+  }
+  const x0 = Math.min(...xs);
+  const y0 = Math.min(...ys);
+  const w = Math.abs(xs[1] - xs[0]);
+  const h = Math.abs(ys[1] - ys[0]);
+  if (w <= 0 || h <= 0) return [];
+  const rowH = h / rows.length;
+  const out: RawWord[] = [];
+  rows.forEach((row, r) => {
+    const tokens = [...row.matchAll(/\S+/g)];
+    const total = [...row].reduce((n, ch) => n + charWeight(ch), 0) || 1;
+    let pos = 0;
+    let at = 0;
+    for (const t of tokens) {
+      while (at < t.index!) pos += charWeight(row[at++]);
+      const start = pos;
+      for (const ch of t[0]) pos += charWeight(ch);
+      at = t.index! + t[0].length;
+      out.push({ text: t[0], bbox: { x: x0 + (start / total) * w, y: y0 + r * rowH, w: Math.max(1, ((pos - start) / total) * w), h: rowH } });
+    }
+  });
   return out;
 }

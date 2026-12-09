@@ -44,6 +44,7 @@ export async function warmOcrCache(): Promise<void> {
 }
 
 let worker: Promise<TesseractWorker> | null = null;
+let busy = 0; // recognitions in flight
 let onProgress: ((fraction: number) => void) | null = null;
 
 function getWorker(): Promise<TesseractWorker> {
@@ -101,9 +102,11 @@ export async function prepareForOcr(source: AnyCanvas): Promise<OcrPrepared> {
 /** Recognise text on a full-resolution canvas; boxes come back in that canvas's pixel coordinates. */
 export async function recognize(source: AnyCanvas, progress?: (fraction: number) => void): Promise<RawWord[]> {
   const { blob, scale } = await prepareForOcr(source);
-  const w = await getWorker();
-  onProgress = progress ?? null;
+  busy++;
+  armIdleDispose();
   try {
+    const w = await getWorker();
+    onProgress = progress ?? null;
     const { data } = await w.recognize(blob, {}, { blocks: true });
     const out: RawWord[] = [];
     let line = 0;
@@ -123,12 +126,55 @@ export async function recognize(source: AnyCanvas, progress?: (fraction: number)
     return out;
   } finally {
     onProgress = null;
+    busy--;
   }
 }
 
-/** Stops the OCR worker and frees its memory. */
+/** OCR over parts of a canvas (pictures placed on a digital PDF page); boxes come back in the whole canvas's coordinates. */
+export async function recognizeRegions(source: AnyCanvas, regions: { x: number; y: number; w: number; h: number }[], progress?: (fraction: number) => void): Promise<RawWord[]> {
+  const out: RawWord[] = [];
+  const pad = 4;
+  for (let i = 0; i < regions.length; i++) {
+    const x = Math.max(0, Math.floor(regions[i].x - pad));
+    const y = Math.max(0, Math.floor(regions[i].y - pad));
+    const w = Math.min(source.width, Math.ceil(regions[i].x + regions[i].w + pad)) - x;
+    const h = Math.min(source.height, Math.ceil(regions[i].y + regions[i].h + pad)) - y;
+    if (w < 8 || h < 8) continue;
+    const crop = createCanvas(w, h);
+    context2d(crop).drawImage(source, x, y, w, h, 0, 0, w, h);
+    try {
+      const words = await recognize(crop, (f) => progress?.((i + f) / regions.length));
+      for (const word of words) out.push({ ...word, line: undefined, bbox: { ...word.bbox, x: word.bbox.x + x, y: word.bbox.y + y } });
+    } finally {
+      releaseCanvas(crop);
+    }
+  }
+  return out;
+}
+
+/** Stops the OCR worker and frees its memory (the last image stays in the WASM heap until then). */
 export async function disposeOcr(): Promise<void> {
+  if (busy > 0) return; // something is being read right now: leave it alone
   const p = worker;
   worker = null;
   if (p) await (await p.catch(() => null))?.terminate();
+}
+
+let idleTimer: ReturnType<typeof setTimeout> | undefined;
+let armed = false;
+
+/**
+ * Frees the OCR worker when the page has been hidden for a while and nothing is being read, so a
+ * backgrounded tab does not keep the last page image in memory. It starts again on the next file.
+ */
+function armIdleDispose(): void {
+  if (armed || typeof document === 'undefined') return;
+  armed = true;
+  document.addEventListener('visibilitychange', () => {
+    clearTimeout(idleTimer);
+    if (document.visibilityState !== 'hidden') return;
+    idleTimer = setTimeout(() => {
+      if (busy === 0 && document.visibilityState === 'hidden') void disposeOcr();
+    }, config.ocr.disposeWhenHiddenMs);
+  });
 }

@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
 import { test, expect } from './fixtures';
 import { fixture, inspectPdf, maskFile, measure, pdfPageImages, shrink, type Box } from './helpers';
@@ -113,4 +114,47 @@ test('a file that is not really a PDF gets a clear message', async ({ page }) =>
   await page.goto('/');
   await page.locator('input[type=file]').first().setInputFiles({ name: 'fake.pdf', mimeType: 'application/pdf', buffer: Buffer.from('this is not a pdf at all') });
   await expect(page.getByRole('alert')).toContainText(/not a valid PDF|could not be opened/);
+});
+
+const PROSE = 'Application summary for the specimen office. Nothing here is personal, only ordinary words to read.';
+
+test('digital PDF with a pasted ID picture: the picture is read with OCR even though it is under a quarter of the page', async ({ page }) => {
+  const fx = fixture('aadhaar-front');
+  const doc = await PDFDocument.create();
+  const font = await doc.embedFont(StandardFonts.Helvetica);
+  const pg = doc.addPage([612, 792]);
+  pg.drawText(PROSE, { x: 20, y: 760, size: 10, font });
+  const png = await doc.embedPng(fs.readFileSync(fx.path));
+  const placed = { x: 100, y: 300, width: 400, height: 252 }; // 21% of the page: below the 25% "scan" threshold
+  pg.drawImage(png, placed);
+  await page.goto('/');
+  const out = await maskFile(page, { name: 'with-picture.pdf', mimeType: 'application/pdf', buffer: Buffer.from(await doc.save()) });
+  expect(out.summary).toContain('Aadhaar');
+  const [p0] = await pdfPageImages(out.bytes);
+  const k = p0.widthPx / p0.widthPt;
+  const f = placed.width / fx.width!;
+  const toPx = (b: Box): Box => ({ x: (placed.x + b.x * f) * k, y: (792 - placed.y - placed.height + b.y * f) * k, w: b.w * f * k, h: b.h * f * k });
+  const regions = fx.pii.filter((r) => r.category === 'aadhaar' || r.category === 'name');
+  const res = await measure(page, { bytes: p0.jpeg, mime: 'image/jpeg' }, regions.map((r) => shrink(toPx(r.bbox))));
+  regions.forEach((r, i) => expect.soft(res.stats[i].dark, `${r.category} in the picture is masked`).toBeGreaterThan(0.85));
+});
+
+test('filled PDF form: values typed into form fields are masked', async ({ page }) => {
+  const doc = await PDFDocument.create();
+  const font = await doc.embedFont(StandardFonts.Helvetica);
+  const pg = doc.addPage([612, 792]);
+  pg.drawText(PROSE, { x: 20, y: 760, size: 10, font });
+  pg.drawText('Applicant ID', { x: 40, y: 690, size: 11, font });
+  const field = doc.getForm().createTextField('applicant.id');
+  field.setText('2345 6789 0124'); // the synthetic Aadhaar number of the fixtures
+  const rect = { x: 150, y: 680, width: 220, height: 24 };
+  field.addToPage(pg, { ...rect, borderWidth: 1, font });
+  await page.goto('/');
+  const out = await maskFile(page, { name: 'form.pdf', mimeType: 'application/pdf', buffer: Buffer.from(await doc.save()) });
+  expect(out.summary).toContain('Aadhaar 1');
+  const [p0] = await pdfPageImages(out.bytes);
+  const k = p0.widthPx / p0.widthPt;
+  const box: Box = { x: (rect.x + 6) * k, y: (792 - rect.y - rect.height + 6) * k, w: 100 * k, h: (rect.height - 12) * k };
+  const res = await measure(page, { bytes: p0.jpeg, mime: 'image/jpeg' }, [box]);
+  expect(res.stats[0].dark, 'the typed value is masked in the output').toBeGreaterThan(0.85);
 });

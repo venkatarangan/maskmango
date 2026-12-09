@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { dropDuplicateOcr, groupIntoLines, iou, multiply, textItemWords, wordsFromOcr, type RawWord } from '../../src/core/load/geometry';
-import { effectiveDpi, hasLargeImage, resolveDpi, scanImages, type OpsTable } from '../../src/core/load/dpi';
+import { effectiveDpi, hasLargeImage, ocrImageRegions, resolveDpi, scanImages, type OpsTable } from '../../src/core/load/dpi';
+import { fieldValueWords } from '../../src/core/load/pdf';
 
 const box = (x: number, y: number, w: number, h: number) => ({ x, y, w, h });
 const raw = (text: string, x: number, y: number, w = 40, h = 20, line?: number): RawWord => ({ text, bbox: box(x, y, w, h), line });
@@ -15,7 +16,7 @@ describe('textItemWords', () => {
     expect(hello.text).toBe('Hello');
     expect(world.text).toBe('World');
     expect(hello.bbox.x).toBeCloseTo(150, 5); // 100pt * 1.5
-    expect(world.bbox.x).toBeGreaterThan(hello.bbox.x + hello.bbox.w); // a gap for the space
+    expect(world.bbox.x).toBeGreaterThan(hello.bbox.x); // in reading order (edges between words overlap by the padding)
     expect(world.bbox.x + world.bbox.w).toBeCloseTo(150 + 66 * 1.5, 5);
     // baseline at device y = 1188 - 700*1.5 = 138; box covers ascent above and descent below
     expect(hello.bbox.y).toBeCloseTo(138 - 0.88 * 12 * 1.5, 5);
@@ -33,6 +34,37 @@ describe('textItemWords', () => {
   it('skips whitespace-only items and keeps punctuation inside words', () => {
     expect(textItemWords({ ...item, str: '   ' }, viewport)).toEqual([]);
     expect(textItemWords({ ...item, str: 'a@b.com,' }, viewport).map((w) => w.text)).toEqual(['a@b.com,']);
+  });
+  it('uses a font measure when given: "WW ii" splits by measured widths, not by the Helvetica-like weights', () => {
+    const identity = [1, 0, 0, 1, 0, 0];
+    const item2 = { str: 'WW ii', transform: [10, 0, 0, 10, 0, 100], width: 60, height: 10 };
+    // a font where every glyph is the same width: each word gets 2/5 of the width plus the space's 1/5
+    const mono = (t: string) => [...t].length * 10;
+    const [ww, ii] = textItemWords(item2, identity, mono);
+    expect(ww.bbox.x).toBeCloseTo(0, 5);
+    expect(ww.bbox.w).toBeCloseTo(24 + 3, 5); // 2/5 * 60 plus 0.3 em (3) on the inner side
+    expect(ii.bbox.x).toBeCloseTo(36 - 3, 5); // starts at 3/5 * 60, 3 earlier for the padding
+    expect(ii.bbox.x + ii.bbox.w).toBeCloseTo(60, 5);
+    // without a measure the weights make "WW" much wider than "ii"
+    const [w2, i2] = textItemWords(item2, identity);
+    expect(w2.bbox.w).toBeGreaterThan(i2.bbox.w * 1.5);
+  });
+  it('falls back to glyph weights when the measure gives nothing usable', () => {
+    const [a, b] = textItemWords({ str: 'ab cd', transform: [10, 0, 0, 10, 0, 0], width: 50, height: 10 }, [1, 0, 0, 1, 0, 0], () => 0);
+    expect(a.text).toBe('ab');
+    expect(b.text).toBe('cd');
+    expect(Number.isFinite(a.bbox.w)).toBe(true);
+  });
+  it('pads only the edges between words: the item start and end stay exact, a single word gets no padding', () => {
+    const identity = [1, 0, 0, 1, 0, 0];
+    const [one] = textItemWords({ str: 'hello', transform: [10, 0, 0, 10, 5, 0], width: 40, height: 10 }, identity);
+    expect(one.bbox.x).toBeCloseTo(5, 5);
+    expect(one.bbox.w).toBeCloseTo(40, 5);
+    const words = textItemWords({ str: 'a b c', transform: [10, 0, 0, 10, 5, 0], width: 50, height: 10 }, identity, (t) => [...t].length);
+    expect(words[0].bbox.x).toBeCloseTo(5, 5);
+    const last = words[2].bbox;
+    expect(last.x + last.w).toBeCloseTo(55, 5);
+    expect(words[1].bbox.w).toBeGreaterThan(10 + 3); // padded on both sides
   });
   it('multiply applies the second matrix first', () => {
     expect(multiply([2, 0, 0, 2, 0, 0], [1, 0, 0, 1, 5, 5])).toEqual([2, 0, 0, 2, 10, 10]);
@@ -138,5 +170,61 @@ describe('scanImages and DPI', () => {
   it('resolveDpi: the presets override', () => {
     const images = scanImages(scan, OPS);
     expect([resolveDpi('small', images, true), resolveDpi('medium', images, true), resolveDpi('large', images, false)]).toEqual([100, 150, 300]);
+  });
+});
+
+describe('scanImages: matrix order', () => {
+  it('composes successive "cm" operators the PDF way (pdf-lib emits translate, then scale)', () => {
+    const images = scanImages(list([OPS.save, null], [OPS.transform, [1, 0, 0, 1, 100, 300]], [OPS.transform, [400, 0, 0, 252, 0, 0]], [OPS.paintImageXObject, ['i', 10, 10]], [OPS.restore, null]), OPS);
+    expect(images.placed[0].ctm).toEqual([400, 0, 0, 252, 100, 300]);
+  });
+});
+
+describe('ocrImageRegions (pictures on a digital page worth reading)', () => {
+  // 612 x 792 pt page rendered at 2x with the y axis flipped, like pdf.js
+  const viewport = [2, 0, 0, -2, 0, 1584];
+  const raster = { width: 1224, height: 1584 };
+  const place = (w: number, h: number, x: number, y: number, px = 300) => scanImages(list([OPS.save, null], [OPS.transform, [w, 0, 0, h, x, y]], [OPS.paintImageXObject, ['i', px, px]], [OPS.restore, null]), OPS);
+
+  it('picks a picture that is under 25% of the page but at least 3% of it, and gives its raster rect', () => {
+    const images = place(200, 120, 50, 600); // 24000 pt2 of 484704: 5%
+    expect(hasLargeImage(images, 612, 792)).toBe(false);
+    const [r] = ocrImageRegions(images, viewport, raster);
+    expect(r).toEqual({ x: 100, y: 1584 - 2 * (600 + 120), w: 400, h: 240 });
+  });
+  it('picks a picture that is 150 px on both edges even when it is under 3% of the page', () => {
+    expect(ocrImageRegions(place(80, 80, 10, 10), viewport, raster)).toHaveLength(1); // 160 px square, 1.3%
+  });
+  it('ignores logos and thin rules', () => {
+    expect(ocrImageRegions(place(40, 20, 10, 10), viewport, raster)).toEqual([]);
+    expect(ocrImageRegions(place(500, 6, 10, 10), viewport, raster)).toEqual([]);
+  });
+  it('lists the largest first and clips to the page', () => {
+    const images = scanImages(
+      list([OPS.save, null], [OPS.transform, [90, 0, 0, 90, 0, 0]], [OPS.paintImageXObject, ['a', 100, 100]], [OPS.restore, null], [OPS.save, null], [OPS.transform, [300, 0, 0, 300, 400, 0]], [OPS.paintImageXObject, ['b', 100, 100]], [OPS.restore, null]),
+      OPS,
+    );
+    const regions = ocrImageRegions(images, viewport, raster);
+    expect(regions).toHaveLength(2);
+    expect(regions[0].w * regions[0].h).toBeGreaterThan(regions[1].w * regions[1].h);
+    expect(regions[0].x + regions[0].w).toBeLessThanOrEqual(raster.width);
+  });
+});
+
+describe('fieldValueWords (typed-in PDF form fields)', () => {
+  const viewport = [1.5, 0, 0, -1.5, 0, 1188];
+  it('lays the words of a value inside the field rectangle', () => {
+    const words = fieldValueWords('Test Person', [100, 700, 300, 720], viewport);
+    expect(words.map((w) => w.text)).toEqual(['Test', 'Person']);
+    expect(words[0].bbox.x).toBeCloseTo(150, 5);
+    expect(words[1].bbox.x + words[1].bbox.w).toBeGreaterThan(words[0].bbox.x + words[0].bbox.w);
+    expect(words[1].bbox.x + words[1].bbox.w).toBeLessThanOrEqual(450 + 1e-6);
+    expect(words[0].bbox.y).toBeCloseTo(1188 - 720 * 1.5, 5);
+    expect(words[0].bbox.h).toBeCloseTo(30, 5);
+  });
+  it('gives each line of a multi-line value its own row, and nothing for an empty value', () => {
+    const words = fieldValueWords('12 Fake Street\nTown 560001', [100, 600, 300, 660], viewport);
+    expect(new Set(words.map((w) => w.bbox.y)).size).toBe(2);
+    expect(fieldValueWords('  ', [0, 0, 10, 10], viewport)).toEqual([]);
   });
 });

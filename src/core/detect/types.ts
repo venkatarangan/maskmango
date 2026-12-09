@@ -21,7 +21,7 @@ export interface Word {
   conf?: number;
 }
 
-export type FindingSource = 'rule' | 'label' | 'template' | 'vision' | 'ner' | 'gemini-nano' | 'qwen' | 'manual';
+export type FindingSource = 'rule' | 'label' | 'template' | 'vision' | 'ner' | 'gemini-nano' | 'qwen' | 'verify' | 'manual';
 
 /** Something to mask: either words (text findings) or a box (faces, QR codes, hand-drawn). */
 export interface Finding {

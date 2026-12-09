@@ -26,6 +26,12 @@ export const config = {
     // A PDF page is OCRed too when its text layer is nearly empty or a large picture covers the page.
     pdfMinTextChars: 30,
     pdfLargeImageAreaRatio: 0.25,
+    // A digital page is also OCRed when a placed picture (a pasted ID photo, a scanned insert) is at least
+    // this share of the page, or this many pixels on both edges as rendered.
+    pdfImageMinAreaRatio: 0.03,
+    pdfImageMinEdgePx: 150,
+    pdfMaxImageRegions: 4, // more pictures than this: OCR the whole page instead of one region each
+    disposeWhenHiddenMs: 30_000, // the OCR worker is released after the page has been hidden this long
     mergeIou: 0.5, // OCR words overlapping a text-layer word by more than this are dropped
   },
   // ISO region used by phone detection when the browser locale gives none.
@@ -67,7 +73,8 @@ export const config = {
 
   // Label proximity rules (Phase 1). Distances are in multiples of the line height.
   detect: {
-    addressMaxLines: 6,
+    addressMaxLines: 6, // an address continues over at most this many lines
+    digitWindowWords: 6, // a number split into groups may be this many words long (plus stray digits around it)
     addressLineGapFactor: 1.5, // a larger vertical gap ends an address block
     valueGapFactor: 3, // a larger horizontal gap ends a label's value on the same line
     sameLineFactor: 0.6, // words whose centres differ by less than this x height share a line

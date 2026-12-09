@@ -1,5 +1,6 @@
 // Turns the flat Word[] into lines and searchable text, with a character -> word map so that a regex
 // match can be traced back to the words it covers (whole words are masked).
+import { config } from '../../config';
 import type { BBox, Word } from './types';
 
 export interface Line {
@@ -102,17 +103,40 @@ export function numericForm(word: string): string | null {
 /** Longest number-like word that may be glued to its neighbours ("1234 5678 9012", "98765 43210"). */
 const MAX_GROUP_DIGITS = 6;
 
+/** Windows holding fewer digits than this cannot be any number we look for (the shortest is a 9-digit SSN). */
+const MIN_WINDOW_DIGITS = 9;
+
 /**
  * Digit-joined views: consecutive number-like words are concatenated without separators, so a number
  * split across words still matches one regex. Long words (7+ digits) stand alone so unrelated numbers
- * are not glued together.
+ * are not glued together. Besides the whole run, every contiguous sub-window of up to
+ * `config.detect.digitWindowWords` words is a view too, so a short number stuck to the real one
+ * ("1 2345 6789 0124", "2. 2345 6789 0124", "Ref 2024 2345 6789 0124", "4111 1111 1111 1111 12 27")
+ * still gets a clean start and end.
  */
 export function digitRunViews(line: Line): TextView[] {
-  const runs: TextView[] = [];
-  let cur: TextView | null = null;
+  const views: TextView[] = [];
+  let run: { i: number; d: string }[] = [];
+  const view = (items: { i: number; d: string }[]): TextView => {
+    const v: TextView = { text: '', wordAt: [] };
+    for (const { i, d } of items) {
+      v.text += d;
+      for (let k = 0; k < d.length; k++) v.wordAt.push(i);
+    }
+    return v;
+  };
   const flush = () => {
-    if (cur && cur.text) runs.push(cur);
-    cur = null;
+    if (run.length) {
+      views.push(view(run));
+      const max = Math.min(config.detect.digitWindowWords, run.length - 1);
+      for (let len = max; len >= 2; len--) {
+        for (let s = 0; s + len <= run.length; s++) {
+          const win = run.slice(s, s + len);
+          if (win.reduce((n, x) => n + x.d.length, 0) >= MIN_WINDOW_DIGITS) views.push(view(win));
+        }
+      }
+    }
+    run = [];
   };
   line.words.forEach((w, i) => {
     const d = numericForm(w.text);
@@ -122,13 +146,11 @@ export function digitRunViews(line: Line): TextView[] {
     }
     if (d.length > MAX_GROUP_DIGITS) {
       flush();
-      runs.push({ text: d, wordAt: Array(d.length).fill(i) });
+      views.push({ text: d, wordAt: Array(d.length).fill(i) });
       return;
     }
-    cur ??= { text: '', wordAt: [] };
-    cur.text += d;
-    for (let k = 0; k < d.length; k++) cur.wordAt.push(i);
+    run.push({ i, d });
   });
   flush();
-  return runs;
+  return views.filter((v) => v.text);
 }

@@ -11,7 +11,7 @@ const CONTAINERS = new Set<CategoryId>([
 /** Tie-break order when two token-level categories match the same words. */
 const PRIORITY: CategoryId[] = ['aadhaar', 'pan', 'passport', 'ssn', 'voterId', 'drivingLicence', 'gstin', 'ifsc', 'card', 'bankAccount', 'phone', 'email', 'dob'];
 
-const SOURCE_RANK: Record<FindingSource, number> = { rule: 5, template: 4, label: 3, vision: 2, ner: 2, 'gemini-nano': 2, qwen: 2, manual: 9 };
+const SOURCE_RANK: Record<FindingSource, number> = { rule: 5, template: 4, label: 3, vision: 2, ner: 2, 'gemini-nano': 2, qwen: 2, verify: 3, manual: 9 };
 
 function overlaps(a: Set<number>, b: Set<number>): number {
   let n = 0;
@@ -63,7 +63,10 @@ export function mergeFindings(input: Finding[]): Finding[] {
       const shared = overlaps(a.ids, b.ids);
       if (!shared || shared < Math.min(a.ids.size, b.ids.size) * 0.5) continue;
       const rank = (e: (typeof merged)[number]) => e.f.confidence * 10 - PRIORITY.indexOf(e.f.category) * 0.001;
-      dropped.add(rank(a) >= rank(b) ? b : a);
+      const [winner, loser] = rank(a) >= rank(b) ? [a, b] : [b, a];
+      // The weaker finding is redundant only when the stronger one covers all its words. If it also
+      // covers words the winner does not, it stays, so those words are still masked (union of the two).
+      if (overlaps(winner.ids, loser.ids) === loser.ids.size) dropped.add(loser);
     }
   }
   merged = merged.filter((e) => !dropped.has(e));

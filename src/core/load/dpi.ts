@@ -22,10 +22,20 @@ export interface OperatorListLike {
   argsArray: ArrayLike<unknown>;
 }
 
+/** One picture as placed on the page: its pixel size and the matrix that maps the unit square onto the page. */
+export interface PlacedImage {
+  pixelsW: number;
+  pixelsH: number;
+  /** Current transformation matrix when it was painted (PDF user space, y up). */
+  ctm: Matrix;
+}
+
 export interface PageImages {
   count: number;
   /** The picture covering the most area, if any. */
   largest: { pixelsW: number; pixelsH: number; widthPt: number; heightPt: number; areaPt2: number } | null;
+  /** Every picture painted on the page (with a known size). */
+  placed: PlacedImage[];
 }
 
 const IDENTITY: Matrix = [1, 0, 0, 1, 0, 0];
@@ -43,7 +53,7 @@ function sizeOf(args: unknown): [number, number] | null {
 export function scanImages(ops: OperatorListLike, OPS: OpsTable): PageImages {
   let ctm: Matrix = IDENTITY;
   const stack: Matrix[] = [];
-  const result: PageImages = { count: 0, largest: null };
+  const result: PageImages = { count: 0, largest: null, placed: [] };
   const imageOps = new Set<number>([OPS.paintImageXObject, OPS.paintInlineImageXObject, OPS.paintImageMaskXObject]);
   if (OPS.paintImageXObjectRepeat !== undefined) imageOps.add(OPS.paintImageXObjectRepeat);
   if (OPS.paintJpegXObject !== undefined) imageOps.add(OPS.paintJpegXObject);
@@ -53,11 +63,11 @@ export function scanImages(ops: OperatorListLike, OPS: OpsTable): PageImages {
     const args = ops.argsArray[i];
     if (fn === OPS.save) stack.push(ctm);
     else if (fn === OPS.restore) ctm = stack.pop() ?? IDENTITY;
-    else if (fn === OPS.transform && Array.isArray(args) && args.length >= 6) ctm = multiply(args as number[], ctm);
+    else if (fn === OPS.transform && Array.isArray(args) && args.length >= 6) ctm = multiply(ctm, args as number[]); // a later "cm" applies first, to the already-moved coordinate system
     else if (fn === OPS.paintFormXObjectBegin) {
       stack.push(ctm);
       const m = (args as unknown[] | undefined)?.[0];
-      if (Array.isArray(m) && m.length >= 6) ctm = multiply(m as number[], ctm);
+      if (Array.isArray(m) && m.length >= 6) ctm = multiply(ctm, m as number[]);
     } else if (fn === OPS.paintFormXObjectEnd) ctm = stack.pop() ?? IDENTITY;
     else if (imageOps.has(fn)) {
       result.count++;
@@ -65,6 +75,7 @@ export function scanImages(ops: OperatorListLike, OPS: OpsTable): PageImages {
       const widthPt = Math.hypot(ctm[0], ctm[1]);
       const heightPt = Math.hypot(ctm[2], ctm[3]);
       const areaPt2 = Math.abs(ctm[0] * ctm[3] - ctm[1] * ctm[2]);
+      if (size) result.placed.push({ pixelsW: size[0], pixelsH: size[1], ctm });
       if (size && (!result.largest || areaPt2 > result.largest.areaPt2)) result.largest = { pixelsW: size[0], pixelsH: size[1], widthPt, heightPt, areaPt2 };
     }
   }
@@ -74,6 +85,47 @@ export function scanImages(ops: OperatorListLike, OPS: OpsTable): PageImages {
 /** Does one picture cover more than the configured share of the page? Then the page is (partly) a scan. */
 export function hasLargeImage(images: PageImages, pageWidthPt: number, pageHeightPt: number, ratio = config.ocr.pdfLargeImageAreaRatio): boolean {
   return !!images.largest && images.largest.areaPt2 > ratio * pageWidthPt * pageHeightPt;
+}
+
+/** A box in page raster pixels. */
+export interface RasterRect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/**
+ * Pictures on a page that may hold text worth reading: at least `minAreaShare` of the page, or at least
+ * `minEdgePx` on both edges, as drawn in the raster. `viewport` is the pdf.js viewport transform (scale
+ * and rotation). Largest first; rects are clipped to the raster.
+ */
+export function ocrImageRegions(
+  images: PageImages,
+  viewport: number[],
+  raster: { width: number; height: number },
+  minAreaShare = config.ocr.pdfImageMinAreaRatio,
+  minEdgePx = config.ocr.pdfImageMinEdgePx,
+): RasterRect[] {
+  const out: RasterRect[] = [];
+  for (const img of images.placed) {
+    const m = multiply(viewport, img.ctm);
+    const xs: number[] = [];
+    const ys: number[] = [];
+    for (const [u, v] of [[0, 0], [1, 0], [0, 1], [1, 1]]) {
+      xs.push(m[0] * u + m[2] * v + m[4]);
+      ys.push(m[1] * u + m[3] * v + m[5]);
+    }
+    const x0 = Math.max(0, Math.min(...xs));
+    const y0 = Math.max(0, Math.min(...ys));
+    const x1 = Math.min(raster.width, Math.max(...xs));
+    const y1 = Math.min(raster.height, Math.max(...ys));
+    const w = x1 - x0;
+    const h = y1 - y0;
+    if (w <= 0 || h <= 0) continue;
+    if ((w * h) / (raster.width * raster.height) >= minAreaShare || (w >= minEdgePx && h >= minEdgePx)) out.push({ x: x0, y: y0, w, h });
+  }
+  return out.sort((a, b) => b.w * b.h - a.w * a.h);
 }
 
 export function effectiveDpi(images: PageImages): number | null {

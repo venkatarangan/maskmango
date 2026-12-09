@@ -70,7 +70,7 @@ export const labelDefs: LabelDef[] = [
   { id: 'h-voter', kind: 'hint', hint: 'voter', patterns: ['epic(?:\\s*(?:no|number))?', 'voter\\s*id(?:\\s*(?:no|number))?', 'elector\\s+photo\\s+identity\\s+card'] },
   { id: 'h-gstin', kind: 'hint', hint: 'gstin', patterns: ['gstin', 'gst\\s*(?:no|number|reg(?:istration)?(?:\\s*no)?)'] },
   { id: 'h-ifsc', kind: 'hint', hint: 'ifsc', patterns: ['ifsc(?:\\s*code)?'] },
-  { id: 'h-account', kind: 'hint', hint: 'account', patterns: ['a\\s*/\\s*c(?:\\s*(?:no|number|#))?', 'acc(?:ount|t)?\\.?\\s*(?:no|number|num|#)', 'bank\\s*account(?:\\s*(?:no|number))?', 'खाता\\s*(?:संख्या|नंबर)?'] },
+  { id: 'h-account', kind: 'hint', hint: 'account', patterns: ['a\\s*/\\s*c(?:\\s*(?:no|number|#))?', 'acc(?:ount|t)?\\.?\\s*(?:no|number|num|#)', 'acc(?:ount|t)(?=\\s*[:\\-–#]|\\s+\\d{9,18}(?!\\d))', 'bank\\s*account(?:\\s*(?:no|number))?', 'खाता\\s*(?:संख्या|नंबर)?'] },
   { id: 'h-card', kind: 'hint', hint: 'card', patterns: ['(?:credit|debit|atm)\\s*card(?:\\s*(?:no|number|#))?', 'card\\s*(?:no|number|#)'] },
   { id: 'h-phone', kind: 'hint', hint: 'phone', patterns: ['phone(?:\\s*(?:no|number|num))?', 'mobile(?:\\s*(?:no|number|num|phone))?', 'mob(?:\\.|ile)?(?:\\s*(?:no|number))?', 'tel(?:ephone)?(?:\\s*(?:no|number))?', 'contact(?:\\s*(?:no|number|num|details))?', 'cell(?:\\s*(?:no|number))?', 'ph\\.?\\s*(?:no|number)?', 'मोबाइल(?:\\s*(?:नंबर))?', 'फोन'] },
   { id: 'h-dob', kind: 'hint', hint: 'dob', patterns: ['d\\.?\\s?o\\.?\\s?b\\.?', 'date\\s+of\\s+birth', 'birth\\s*date', 'birthdate', 'year\\s+of\\s+birth', 'yob', 'born(?:\\s+on)?', 'जन्म\\s*(?:की\\s*)?(?:तिथि|तिथी|वर्ष|तारीख)', 'जन्मतिथि'] },
