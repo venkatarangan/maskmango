@@ -1,2 +1,2 @@
-// Label dictionaries (en + Indic) and the proximity matcher (Phase 1, Indic in Phase 3)
-export {};
+export { labelDefs, type HintKind, type LabelDef } from './dictionary';
+export { buildLabelIndex, findLabelsInLine, labelFindings, valueAfter, type LabelIndex, type LabelOcc } from './engine';

@@ -1,30 +1,24 @@
 <script lang="ts">
   import { config } from '../config';
-  import { formatBytes } from './format';
-  import { validateFile, type FileKind } from './validate';
+  import { job, submitFile } from './job.svelte';
   import Icon from './Icon.svelte';
 
   const accept = [...config.limits.imageTypes, ...config.limits.pdfTypes].join(',');
   const maxMB = config.limits.maxFileBytes / 1024 / 1024;
+  // The camera button only makes sense on phones and tablets (a touch-first pointer).
+  const touch = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
 
   let input: HTMLInputElement;
+  let camera = $state<HTMLInputElement>();
   let over = $state(false);
-  let picked = $state<{ name: string; size: number; type: string; kind: FileKind } | null>(null);
-  let error = $state('');
 
-  // Phase 0: only validate and show what was added. Processing starts in Phase 1.
   function take(files: FileList | null | undefined) {
-    picked = null;
-    error = '';
     if (!files?.length) return;
     if (files.length > 1) {
-      error = 'Add one file at a time.';
+      job.error = 'Add one file at a time.';
       return;
     }
-    const file = files[0];
-    const check = validateFile(file);
-    if (check.ok) picked = { name: file.name, size: file.size, type: check.mime, kind: check.kind };
-    else error = check.message;
+    void submitFile(files[0]);
   }
 
   const hasFiles = (e: DragEvent) => e.dataTransfer?.types.includes('Files') ?? false;
@@ -43,9 +37,9 @@
     over = false;
     take(e.dataTransfer?.files);
   }
-  function onPick() {
-    take(input.files);
-    input.value = ''; // so choosing the same file again still fires
+  function onPick(el: HTMLInputElement) {
+    take(el.files);
+    el.value = ''; // so choosing the same file again still fires
   }
 </script>
 
@@ -54,19 +48,19 @@
 <section class="dropzone" class:over aria-labelledby="drop-title">
   <Icon name="upload" />
   <h1 id="drop-title">Drop a photo or PDF here</h1>
-  <button type="button" class="btn btn-filled" onclick={() => input.click()}>Choose file</button>
-  <input bind:this={input} type="file" {accept} hidden onchange={onPick} />
-  <p class="hint">JPEG, PNG, WebP or PDF · up to {maxMB} MB · up to {config.limits.maxPages} pages</p>
+  <div class="actions">
+    <button type="button" class="btn btn-filled" onclick={() => input.click()}>Choose file</button>
+    {#if touch}
+      <button type="button" class="btn btn-outlined" onclick={() => camera?.click()}><Icon name="camera" /> Take photo</button>
+    {/if}
+  </div>
+  <input bind:this={input} type="file" {accept} hidden onchange={() => onPick(input)} />
+  {#if touch}<input bind:this={camera} type="file" accept="image/*" capture="environment" hidden onchange={() => onPick(camera!)} />{/if}
+  <p class="hint">JPEG, PNG, WebP or PDF · up to {maxMB} MB · up to {config.limits.maxPages} pages · you can also paste with Ctrl+V</p>
 </section>
 
 <div aria-live="polite" class="status">
-  {#if error}
-    <p class="error" role="alert">{error}</p>
-  {:else if picked}
-    <p class="picked" data-testid="picked">
-      <strong>{picked.name}</strong><br />
-      {picked.kind === 'pdf' ? 'PDF' : 'Image'} · {picked.type} · {formatBytes(picked.size)}<br />
-      Ready for the next step. Masking arrives in a later version.
-    </p>
+  {#if job.error}
+    <p class="error" role="alert">{job.error}</p>
   {/if}
 </div>

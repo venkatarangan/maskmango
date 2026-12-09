@@ -1,0 +1,88 @@
+{
+  "file": "aadhaar-front.png",
+  "kind": "image",
+  "mime": "image/png",
+  "width": 2000,
+  "height": 1260,
+  "note": "Synthetic specimen. Boxes are in image pixels. \"pii\" regions must end up masked; \"keep\" regions must stay readable.",
+  "pii": [
+    {
+      "category": "name",
+      "text": "Test Person",
+      "bbox": {
+        "x": 620,
+        "y": 280,
+        "w": 452,
+        "h": 96
+      }
+    },
+    {
+      "category": "dob",
+      "text": "01/01/1990",
+      "bbox": {
+        "x": 783,
+        "y": 430,
+        "w": 300,
+        "h": 72
+      }
+    },
+    {
+      "category": "aadhaar",
+      "text": "2345 6789 0124",
+      "bbox": {
+        "x": 620,
+        "y": 940,
+        "w": 837,
+        "h": 130
+      }
+    }
+  ],
+  "keep": [
+    {
+      "label": "header",
+      "bbox": {
+        "x": 60,
+        "y": 33,
+        "w": 506,
+        "h": 62
+      }
+    },
+    {
+      "label": "dob-label",
+      "bbox": {
+        "x": 620,
+        "y": 432,
+        "w": 147,
+        "h": 66
+      }
+    },
+    {
+      "label": "gender",
+      "bbox": {
+        "x": 620,
+        "y": 550,
+        "w": 130,
+        "h": 66
+      }
+    },
+    {
+      "label": "footer-text",
+      "bbox": {
+        "x": 80,
+        "y": 1120,
+        "w": 917,
+        "h": 50
+      }
+    }
+  ],
+  "numbers": {
+    "aadhaar": "234567890124",
+    "pan": "AZXPP4821K",
+    "passport": "M5839204",
+    "ssn": "512-48-7391",
+    "mrz": [
+      "P<INDPERSON<<TEST<QUINN<<<<<<<<<<<<<<<<<<<<<",
+      "M5839204<9IND9001011F3012316<<<<<<<<<<<<<<00"
+    ]
+  }
+}

@@ -37,14 +37,6 @@ test('about page is reachable and static', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Limits and disclaimer' })).toBeVisible();
 });
 
-test('drop zone shows the name, size and type of a valid file', async ({ page }) => {
-  await page.goto('/');
-  await page.locator('input[type=file]').setInputFiles({ name: 'sample.png', mimeType: 'image/png', buffer: Buffer.alloc(2048) });
-  await expect(page.getByTestId('picked')).toContainText('sample.png');
-  await expect(page.getByTestId('picked')).toContainText('image/png');
-  await expect(page.getByTestId('picked')).toContainText('2 KB');
-});
-
 test('drop zone rejects an 11 MB file', async ({ page }) => {
   await page.goto('/');
   await page.locator('input[type=file]').setInputFiles({ name: 'big.png', mimeType: 'image/png', buffer: Buffer.alloc(11 * MB) });

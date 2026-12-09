@@ -12,3 +12,7 @@ session-notes*.md
 
 # Real documents must never be committed; test data is synthetic and generated
 tests/fixtures/real/
+
+# Self-hosted OCR/PDF assets, copied from node_modules by scripts/copy-assets.mjs
+public/ocr/
+public/pdfjs/

@@ -1,0 +1,96 @@
+{
+  "file": "scanned-aadhaar.pdf",
+  "kind": "pdf",
+  "mime": "application/pdf",
+  "pages": 1,
+  "pageSizePt": [
+    595,
+    842
+  ],
+  "imagePixels": [
+    1500,
+    945
+  ],
+  "effectiveDpi": 225,
+  "note": "Boxes are in PDF points, origin top-left.",
+  "pii": [
+    {
+      "category": "name",
+      "text": "Test Person",
+      "bbox": {
+        "x": 206.29999999999998,
+        "y": 127.2,
+        "w": 108.47999999999999,
+        "h": 23.04
+      },
+      "page": 0
+    },
+    {
+      "category": "dob",
+      "text": "01/01/1990",
+      "bbox": {
+        "x": 245.51749999999998,
+        "y": 163.2,
+        "w": 72.075,
+        "h": 17.28
+      },
+      "page": 0
+    },
+    {
+      "category": "aadhaar",
+      "text": "2345 6789 0124",
+      "bbox": {
+        "x": 206.29999999999998,
+        "y": 285.6,
+        "w": 200.83499999999998,
+        "h": 31.1025
+      },
+      "page": 0
+    }
+  ],
+  "keep": [
+    {
+      "label": "header",
+      "bbox": {
+        "x": 71.9,
+        "y": 67.92,
+        "w": 121.35,
+        "h": 14.879999999999999
+      },
+      "page": 0
+    },
+    {
+      "label": "dob-label",
+      "bbox": {
+        "x": 206.29999999999998,
+        "y": 163.68,
+        "w": 35.2125,
+        "h": 15.84
+      },
+      "page": 0
+    },
+    {
+      "label": "gender",
+      "bbox": {
+        "x": 206.29999999999998,
+        "y": 192,
+        "w": 31.215,
+        "h": 15.84
+      },
+      "page": 0
+    },
+    {
+      "label": "footer-text",
+      "bbox": {
+        "x": 76.7,
+        "y": 328.8,
+        "w": 220.095,
+        "h": 12
+      },
+      "page": 0
+    }
+  ],
+  "numbers": {
+    "aadhaar": "234567890124"
+  }
+}

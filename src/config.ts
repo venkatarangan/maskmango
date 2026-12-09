@@ -12,9 +12,22 @@ export const config = {
     pdfTypes: ['application/pdf'],
     // Fallback for files whose browser-reported MIME type is empty.
     extensions: { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', pdf: 'application/pdf' },
+    // Canvas safety: a page or photo bigger than this is scaled down so mobile browsers do not run out of memory.
+    maxRasterPixels: 40_000_000,
   },
 
-  ocr: { languages: ['eng'] },
+  ocr: {
+    languages: ['eng'],
+    // Preprocessing (spec A3: the long edge is reduced for OCR only; redaction stays at full resolution).
+    downscaleAbove: 3000, // long edge in px: larger images are reduced for OCR...
+    downscaleTo: 2500, // ...to about this
+    upscaleBelow: 1000, // long edge in px: smaller images are enlarged for OCR...
+    upscaleFactor: 2, // ...by this much
+    // A PDF page is OCRed too when its text layer is nearly empty or a large picture covers the page.
+    pdfMinTextChars: 30,
+    pdfLargeImageAreaRatio: 0.25,
+    mergeIou: 0.5, // OCR words overlapping a text-layer word by more than this are dropped
+  },
   // ISO region used by phone detection when the browser locale gives none.
   defaultRegion: 'IN',
 
@@ -31,7 +44,9 @@ export const config = {
     format: 'same' as const, // image in -> same image type; PDF in -> flattened PDF
     jpegQuality: 0.92, // used when the original's quality cannot be read
     suffix: '-masked',
+    producer: 'MaskMango', // the only metadata a masked PDF carries
     pdf: {
+      jpegQuality: 0.85, // each page is stored as one JPEG
       dpiMode: 'original' as DpiMode, // effective DPI of the page's main image, clamped below
       fallbackDpi: 150, // digital pages, or when unsure
       originalDpiClamp: { min: 100, max: 300 },
@@ -48,6 +63,14 @@ export const config = {
     qwen: false, // L3b: opt-in, WebGPU
     // Hugging Face is contacted only after the user enables Qwen. Pin both before Phase 4 ships.
     qwenModel: { repo: 'TODO-set-in-phase-4', revision: 'TODO-pin-commit-sha', dtype: 'q4' },
+  },
+
+  // Label proximity rules (Phase 1). Distances are in multiples of the line height.
+  detect: {
+    addressMaxLines: 6,
+    addressLineGapFactor: 1.5, // a larger vertical gap ends an address block
+    valueGapFactor: 3, // a larger horizontal gap ends a label's value on the same line
+    sameLineFactor: 0.6, // words whose centres differ by less than this x height share a line
   },
 
   verify: { auto: false },

@@ -62,7 +62,7 @@ export default defineConfig({
           { src: '/icons/icon-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
         ],
         // Web Share Target: the installed app appears in the phone's Share sheet.
-        // Phase 0 declares it only; share-target-sw.js is a stub (real handling is Phase 1).
+        // share-target-sw.js stores the file briefly; the page reads and deletes it (src/app/share.ts).
         share_target: {
           action: '/share-target/',
           method: 'POST',
@@ -71,10 +71,22 @@ export default defineConfig({
         },
       },
       workbox: {
-        globPatterns: ['**/*.{js,css,html,wasm,png,svg,webmanifest}'],
+        // Precached: the app, the PDF worker and decoders, the OCR worker and English data. The three OCR
+        // cores (3.9 MB each, one per SIMD level) and the CJK CMaps are cached the first time they are
+        // needed instead (see runtimeCaching); the app fetches the right core when it is idle.
+        globPatterns: ['**/*.{js,mjs,css,html,wasm,png,svg,webmanifest}', 'ocr/lang/*.gz', 'pdfjs/standard_fonts/*'],
+        globIgnores: ['ocr/core/**', 'pdfjs/cmaps/**'],
+        maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
+        runtimeCaching: [
+          {
+            urlPattern: ({ url }) => url.pathname.startsWith('/ocr/core/') || url.pathname.startsWith('/pdfjs/cmaps/'),
+            handler: 'CacheFirst',
+            options: { cacheName: 'maskmango-engine-v1', cacheableResponse: { statuses: [200] } },
+          },
+        ],
         importScripts: ['share-target-sw.js'],
         navigateFallback: '/index.html',
-        navigateFallbackAllowlist: [/^\/$/],
+        navigateFallbackAllowlist: [/^\/(?:\?.*)?$/], // "/" and "/?share=1" (Web Share Target)
         cleanupOutdatedCaches: true,
         clientsClaim: true, // control the page on the first visit, so it works offline straight away
         skipWaiting: true,

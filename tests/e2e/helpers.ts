@@ -1,0 +1,148 @@
+// Helpers for the processing tests: fixtures with their JSON sidecars, upload + download, pixel checks.
+import fs from 'node:fs';
+import path from 'node:path';
+import type { Page } from '@playwright/test';
+import { PDFArray, PDFDict, PDFDocument, PDFName, PDFNumber, PDFRawStream } from 'pdf-lib';
+import { expect } from './fixtures';
+
+export interface Box {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+export interface Region {
+  category?: string;
+  label?: string;
+  text?: string;
+  bbox: Box;
+  page?: number;
+}
+export interface Fixture {
+  name: string;
+  file: string;
+  path: string;
+  kind: 'image' | 'pdf';
+  mime: string;
+  width?: number;
+  height?: number;
+  pageSizePt?: [number, number];
+  pages?: number;
+  pii: Region[];
+  keep: Region[];
+  sourceMetadata?: { title?: string; author?: string };
+}
+
+const dir = path.resolve(import.meta.dirname, '../fixtures');
+
+export function fixture(name: string): Fixture {
+  const meta = JSON.parse(fs.readFileSync(path.join(dir, `${name}.json`), 'utf8'));
+  return { ...meta, name, path: path.join(dir, meta.file) };
+}
+
+export interface Processed {
+  summary: string;
+  chips: string[];
+  filename: string;
+  bytes: Buffer;
+}
+
+/** Uploads a file, waits for the result screen, downloads the masked file. */
+export async function maskFile(page: Page, file: string | { name: string; mimeType: string; buffer: Buffer }): Promise<Processed> {
+  await page.locator('input[type=file]').first().setInputFiles(file);
+  await expect(page.getByRole('link', { name: /Download/ })).toBeVisible({ timeout: 55_000 });
+  const summary = (await page.getByTestId('summary').innerText()).replace(/\s+/g, ' ').trim();
+  const chips = await page.locator('.chips .chip').allInnerTexts();
+  const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('link', { name: /Download/ }).click()]);
+  const bytes = fs.readFileSync(await download.path());
+  return { summary, chips, filename: download.suggestedFilename(), bytes };
+}
+
+export interface RegionStats {
+  /** Share of pixels darker than the threshold. */
+  dark: number;
+  /** Mean absolute difference to the reference image over the same box (0 when no reference). */
+  diff: number;
+}
+
+/**
+ * Decodes the image(s) inside the browser and measures boxes: how dark each box is, and how different
+ * it is from a reference image (the original) of the same size.
+ */
+export async function measure(page: Page, image: { bytes: Buffer; mime: string }, boxes: Box[], reference?: { bytes: Buffer; mime: string }): Promise<{ stats: RegionStats[]; width: number; height: number }> {
+  return page.evaluate(
+    async ({ img, boxes, ref }) => {
+      const toBitmap = async (b64: string, mime: string) => {
+        const bin = atob(b64);
+        const arr = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+        return createImageBitmap(new Blob([arr], { type: mime }));
+      };
+      const pixels = (bmp: ImageBitmap) => {
+        const c = new OffscreenCanvas(bmp.width, bmp.height);
+        const ctx = c.getContext('2d')!;
+        ctx.drawImage(bmp, 0, 0);
+        return ctx.getImageData(0, 0, bmp.width, bmp.height);
+      };
+      const a = await toBitmap(img.b64, img.mime);
+      const pa = pixels(a);
+      const pr = ref ? pixels(await toBitmap(ref.b64, ref.mime)) : null;
+      const lum = (d: Uint8ClampedArray, i: number) => 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+      const stats = boxes.map((b) => {
+        let dark = 0;
+        let n = 0;
+        let diff = 0;
+        for (let y = Math.max(0, Math.round(b.y)); y < Math.min(pa.height, Math.round(b.y + b.h)); y++) {
+          for (let x = Math.max(0, Math.round(b.x)); x < Math.min(pa.width, Math.round(b.x + b.w)); x++) {
+            const i = (y * pa.width + x) * 4;
+            n++;
+            if (lum(pa.data, i) < 90) dark++;
+            if (pr && pr.width === pa.width) diff += Math.abs(lum(pa.data, i) - lum(pr.data, (y * pr.width + x) * 4));
+          }
+        }
+        return { dark: n ? dark / n : 0, diff: n ? diff / n : 0 };
+      });
+      return { stats, width: pa.width, height: pa.height };
+    },
+    { img: { b64: image.bytes.toString('base64'), mime: image.mime }, boxes, ref: reference ? { b64: reference.bytes.toString('base64'), mime: reference.mime } : null },
+  );
+}
+
+/** A box shrunk towards its centre (glyph area is smaller than the DOM box of its text). */
+export const shrink = (b: Box, fx = 0.05, fy = 0.2): Box => ({ x: b.x + b.w * fx, y: b.y + b.h * fy, w: b.w * (1 - 2 * fx), h: b.h * (1 - 2 * fy) });
+
+/** The JPEG bytes of each page of a PDF made by MaskMango (one picture per page), plus page sizes. */
+export async function pdfPageImages(bytes: Buffer): Promise<{ jpeg: Buffer; widthPt: number; heightPt: number; widthPx: number; heightPx: number }[]> {
+  const doc = await PDFDocument.load(bytes, { updateMetadata: false });
+  return doc.getPages().map((page) => {
+    const xobjects = page.node.Resources()!.lookup(PDFName.of('XObject'), PDFDict);
+    const first = xobjects.entries()[0][1];
+    const stream = doc.context.lookup(first) as PDFRawStream;
+    const filter = stream.dict.get(PDFName.of('Filter'));
+    expect(filter instanceof PDFName ? filter.asString() : (filter as PDFArray)?.toString()).toContain('DCTDecode');
+    const { width, height } = page.getSize();
+    const px = (k: string) => (stream.dict.get(PDFName.of(k)) as PDFNumber).asNumber();
+    return { jpeg: Buffer.from(stream.contents), widthPt: width, heightPt: height, widthPx: px('Width'), heightPx: px('Height') };
+  });
+}
+
+/** Text items, page count and metadata of a PDF, read with pdf.js (Node build). */
+export async function inspectPdf(bytes: Buffer) {
+  const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
+  const doc = await pdfjs.getDocument({ data: new Uint8Array(bytes), useSystemFonts: false, verbosity: 0 }).promise;
+  let textItems = 0;
+  let text = '';
+  for (let i = 1; i <= doc.numPages; i++) {
+    const page = await doc.getPage(i);
+    const content = await page.getTextContent();
+    textItems += content.items.length;
+    text += content.items.map((it) => ('str' in it ? it.str : '')).join(' ');
+  }
+  const meta = await doc.getMetadata();
+  const info = meta.info as Record<string, unknown>;
+  const attachments = await doc.getAttachments();
+  const annotations = (await Promise.all(Array.from({ length: doc.numPages }, async (_, i) => (await (await doc.getPage(i + 1)).getAnnotations()).length))).reduce((a, b) => a + b, 0);
+  const pages = doc.numPages;
+  await doc.loadingTask.destroy();
+  return { pages, textItems, text, info, hasXmp: !!meta.metadata, attachments: attachments ? Object.keys(attachments).length : 0, annotations };
+}

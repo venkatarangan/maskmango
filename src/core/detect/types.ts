@@ -17,9 +17,11 @@ export interface Word {
   bbox: BBox;
   /** Index of the text line this word belongs to. */
   line: number;
+  /** OCR confidence 0..100; absent for words from a PDF text layer. */
+  conf?: number;
 }
 
-export type FindingSource = 'rule' | 'label' | 'vision' | 'ner' | 'gemini-nano' | 'qwen' | 'manual';
+export type FindingSource = 'rule' | 'label' | 'template' | 'vision' | 'ner' | 'gemini-nano' | 'qwen' | 'manual';
 
 /** Something to mask: either words (text findings) or a box (faces, QR codes, hand-drawn). */
 export interface Finding {

@@ -1,0 +1,136 @@
+{
+  "file": "passport.png",
+  "kind": "image",
+  "mime": "image/png",
+  "width": 2000,
+  "height": 1520,
+  "note": "Synthetic specimen. Boxes are in image pixels. \"pii\" regions must end up masked; \"keep\" regions must stay readable.",
+  "pii": [
+    {
+      "category": "passport",
+      "text": "M5839204",
+      "bbox": {
+        "x": 1096,
+        "y": 180,
+        "w": 246,
+        "h": 62
+      }
+    },
+    {
+      "category": "name",
+      "text": "PERSON",
+      "bbox": {
+        "x": 80,
+        "y": 364,
+        "w": 287,
+        "h": 82
+      }
+    },
+    {
+      "category": "name",
+      "text": "TEST QUINN",
+      "bbox": {
+        "x": 80,
+        "y": 544,
+        "w": 412,
+        "h": 82
+      }
+    },
+    {
+      "category": "dob",
+      "text": "01/01/1990",
+      "bbox": {
+        "x": 384,
+        "y": 690,
+        "w": 260,
+        "h": 62
+      }
+    },
+    {
+      "category": "passport",
+      "text": "P<INDPERSON<<TEST<QUINN<<<<<<<<<<<<<<<<<<<<<",
+      "bbox": {
+        "x": 60,
+        "y": 1120,
+        "w": 1584,
+        "h": 72
+      }
+    },
+    {
+      "category": "passport",
+      "text": "M5839204<9IND9001011F3012316<<<<<<<<<<<<<<00",
+      "bbox": {
+        "x": 60,
+        "y": 1220,
+        "w": 1584,
+        "h": 72
+      }
+    }
+  ],
+  "keep": [
+    {
+      "label": "header",
+      "bbox": {
+        "x": 60,
+        "y": 33,
+        "w": 1008,
+        "h": 62
+      }
+    },
+    {
+      "label": "type",
+      "bbox": {
+        "x": 80,
+        "y": 180,
+        "w": 1002,
+        "h": 60
+      }
+    },
+    {
+      "label": "l1",
+      "bbox": {
+        "x": 80,
+        "y": 300,
+        "w": 179,
+        "h": 50
+      }
+    },
+    {
+      "label": "l2",
+      "bbox": {
+        "x": 80,
+        "y": 480,
+        "w": 296,
+        "h": 50
+      }
+    },
+    {
+      "label": "l3",
+      "bbox": {
+        "x": 80,
+        "y": 690,
+        "w": 289,
+        "h": 60
+      }
+    },
+    {
+      "label": "nationality",
+      "bbox": {
+        "x": 80,
+        "y": 790,
+        "w": 433,
+        "h": 60
+      }
+    }
+  ],
+  "numbers": {
+    "aadhaar": "234567890124",
+    "pan": "AZXPP4821K",
+    "passport": "M5839204",
+    "ssn": "512-48-7391",
+    "mrz": [
+      "P<INDPERSON<<TEST<QUINN<<<<<<<<<<<<<<<<<<<<<",
+      "M5839204<9IND9001011F3012316<<<<<<<<<<<<<<00"
+    ]
+  }
+}

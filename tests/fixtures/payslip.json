@@ -1,0 +1,135 @@
+{
+  "file": "payslip.pdf",
+  "kind": "pdf",
+  "mime": "application/pdf",
+  "pages": 1,
+  "pageSizePt": [
+    595,
+    842
+  ],
+  "note": "Boxes are in PDF points, origin top-left.",
+  "sourceMetadata": {
+    "title": "Payslip SPECIMEN (source title that must not survive masking)",
+    "author": "Source Author"
+  },
+  "pii": [
+    {
+      "category": "name",
+      "text": "Test Person",
+      "bbox": {
+        "x": 154.336,
+        "y": 120,
+        "w": 62.652,
+        "h": 12
+      },
+      "page": 0
+    },
+    {
+      "category": "pan",
+      "text": "AZXPP4821K",
+      "bbox": {
+        "x": 86.128,
+        "y": 170,
+        "w": 74.04,
+        "h": 12
+      },
+      "page": 0
+    },
+    {
+      "category": "phone",
+      "text": "+91 98765 43210",
+      "bbox": {
+        "x": 100,
+        "y": 195,
+        "w": 93.744,
+        "h": 12
+      },
+      "page": 0
+    },
+    {
+      "category": "email",
+      "text": "test.person@example.com",
+      "bbox": {
+        "x": 94.012,
+        "y": 220,
+        "w": 142.356,
+        "h": 12
+      },
+      "page": 0
+    },
+    {
+      "category": "address",
+      "text": "42 Specimen Lane, Sample Nagar",
+      "bbox": {
+        "x": 109.888,
+        "y": 245,
+        "w": 183.24,
+        "h": 12
+      },
+      "page": 0
+    },
+    {
+      "category": "address",
+      "text": "Testville, Karnataka 560001",
+      "bbox": {
+        "x": 109.888,
+        "y": 262,
+        "w": 147.42000000000002,
+        "h": 12
+      },
+      "page": 0
+    }
+  ],
+  "keep": [
+    {
+      "label": "title",
+      "bbox": {
+        "x": 50,
+        "y": 50,
+        "w": 356.16,
+        "h": 20
+      },
+      "page": 0
+    },
+    {
+      "label": "period",
+      "bbox": {
+        "x": 50,
+        "y": 85,
+        "w": 135.48,
+        "h": 12
+      },
+      "page": 0
+    },
+    {
+      "label": "empid",
+      "bbox": {
+        "x": 50,
+        "y": 145,
+        "w": 130.848,
+        "h": 12
+      },
+      "page": 0
+    },
+    {
+      "label": "earnings",
+      "bbox": {
+        "x": 50,
+        "y": 320,
+        "w": 339.132,
+        "h": 12
+      },
+      "page": 0
+    },
+    {
+      "label": "footer",
+      "bbox": {
+        "x": 50,
+        "y": 780,
+        "w": 298.16,
+        "h": 10
+      },
+      "page": 0
+    }
+  ]
+}
