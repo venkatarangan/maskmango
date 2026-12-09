@@ -34,40 +34,6 @@ export function containment(a: BBox, b: BBox): number {
   return m > 0 ? i / m : 0;
 }
 
-export interface Detection {
-  box: BBox;
-  score: number;
-  /** How many raw detections were merged into this one (set by `cluster`). */
-  votes?: number;
-}
-
-/**
- * Greedy non-maximum suppression: the best-scoring detection stays and swallows the ones that overlap it
- * (intersection over union above `overlap`, or almost contained in it: a tile sees a part of a face the
- * full image sees whole). Tiles of the same face then give one box, the best one. `votes` counts what
- * each kept detection swallowed (itself included).
- */
-export function nms(detections: Detection[], overlap: number = config.vision.face.nmsOverlap, contained = 0.7): Detection[] {
-  const sorted = [...detections].sort((a, b) => b.score - a.score);
-  const kept: Detection[] = [];
-  for (const d of sorted) {
-    const owner = kept.find((k) => iou(k.box, d.box) > overlap || containment(k.box, d.box) > contained);
-    if (owner) owner.votes = (owner.votes ?? 1) + 1;
-    else kept.push({ ...d, votes: 1 });
-  }
-  return kept;
-}
-
-/**
- * Which merged detections are faces. The model is run at a low threshold on many overlapping tiles so that
- * a small, faded ID photo is found; a clothing fold or a patch of texture scores low too, but in one or
- * two tiles only. So a detection counts when it is confident (`strong`), or when it is fairly confident
- * (`weak`) and several overlapping tiles agree (`weakVotes`).
- */
-export function acceptFaces(merged: Detection[], rule: { strong: number; weak: number; weakVotes: number } = config.vision.face.accept): Detection[] {
-  return merged.filter((d) => d.score >= rule.strong || (d.score >= rule.weak && (d.votes ?? 1) >= rule.weakVotes));
-}
-
 const clampBox = (b: BBox, size: Size): BBox => {
   const x0 = Math.max(0, Math.min(size.width, b.x));
   const y0 = Math.max(0, Math.min(size.height, b.y));
@@ -160,42 +126,12 @@ export function mergeBoxes(boxes: BBox[], overlap = 0.5): BBox[] {
   return out;
 }
 
-export interface FaceGridStep {
-  /** null: the whole page. */
-  grid: { cols: number; rows: number } | null;
-  regions: Region[];
-}
-
-/**
- * Where the face detector looks: the whole page, then overlapping tile grids (finer ones only on larger
- * pages). Every region is scaled so its longer side is at most `tileMaxEdge` pixels.
- */
-export function faceScanPlan(size: Size, opts: { maxGrid?: number } = {}): FaceGridStep[] {
-  const f = config.vision.face;
-  const long = Math.max(size.width, size.height);
-  const scaled = (b: BBox): Region => ({ ...b, scale: Math.min(1, f.tileMaxEdge / Math.max(b.w, b.h)) });
-  const steps: FaceGridStep[] = [{ grid: null, regions: [scaled({ x: 0, y: 0, w: size.width, h: size.height })] }];
-  for (const g of f.grids) {
-    if (long < g.minLongEdge) continue;
-    if (opts.maxGrid && Math.max(g.cols, g.rows) > opts.maxGrid) continue;
-    steps.push({ grid: { cols: g.cols, rows: g.rows }, regions: tileRects(size, g.cols, g.rows, f.tileOverlap).map(scaled) });
-  }
-  return steps;
-}
-
 /**
  * The mask for a detected face: the face box grown sideways (each side), upwards (hair) and downwards
  * (chin), kept on the page.
  */
-export function expandFace(face: BBox, size: Size, e: { side: number; up: number; down: number } = config.vision.face.expand): BBox {
+export function expandFace(face: BBox, size: Size, e: { side: number; up: number; down: number } = config.vision.scene.face.expand): BBox {
   return clampBox({ x: face.x - face.w * e.side, y: face.y - face.h * e.up, w: face.w * (1 + 2 * e.side), h: face.h * (1 + e.up + e.down) }, size);
-}
-
-/** Is this box shaped like a face (not a sliver)? */
-export function plausibleFace(b: BBox): boolean {
-  if (b.w <= 0 || b.h <= 0) return false;
-  const r = b.w / b.h;
-  return r >= config.vision.face.minAspect && r <= config.vision.face.maxAspect;
 }
 
 /** Maps a box found in a region (region-scaled pixels) back to page pixels. */

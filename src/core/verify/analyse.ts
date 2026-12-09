@@ -57,6 +57,11 @@ const alnum = (t: string) => (t.match(/[\p{L}\p{N}]/gu) ?? []).length;
 export interface AnalyseOptions {
   categories: Partial<Record<CategoryId, boolean>>;
   region?: string;
+  /**
+   * Words read from small text in a photo (not page text): only the rules count, not labels or templates, and text
+   * under a mask is not reported (the page pass already does). Label proximity needs real lines of a document.
+   */
+  sceneText?: boolean;
 }
 
 export function analysePage(input: PageAnalysisInput, options: AnalyseOptions): PageAnalysis {
@@ -66,7 +71,7 @@ export function analysePage(input: PageAnalysisInput, options: AnalyseOptions): 
   // Text that can be read under a mask: confident OCR words lying mostly on a masked rect. One or two
   // stray characters are what OCR makes of noise, so they do not count.
   const leakWords = new Set<number>();
-  for (const w of input.words) {
+  for (const w of options.sceneText ? [] : input.words) {
     if ((w.conf ?? 0) <= v.leakConfidence || alnum(w.text) < 2) continue;
     if (maxOverlap(w.bbox, input.masked) > v.leakOverlap) {
       leakWords.add(w.id);
@@ -79,6 +84,7 @@ export function analysePage(input: PageAnalysisInput, options: AnalyseOptions): 
   const byId = new Map(input.words.map((w) => [w.id, w]));
   let excluded = 0;
   for (const f of found.findings) {
+    if (options.sceneText && f.source !== 'rule') continue;
     const ids = f.wordIds ?? [];
     const words = ids.map((id) => byId.get(id)).filter((w): w is Word => !!w);
     if (!words.length) continue;

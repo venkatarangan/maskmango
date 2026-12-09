@@ -5,9 +5,10 @@
 import { config, type CategoryId } from '../../config';
 import { canvasToBlob, context2d, createCanvas, releaseCanvas, type AnyCanvas } from '../canvas';
 import { localeRegion } from '../detect';
-import type { BBox, Finding } from '../detect/types';
+import type { BBox, Finding, Word } from '../detect/types';
 import { CancelledError } from '../load/errors';
 import { wordsFromOcr } from '../load/geometry';
+import type { SceneSession } from '../detect/scene/client';
 import type { ReviewDocument } from '../review/document';
 import { analysePage, maxOverlap, type Rect } from './analyse';
 
@@ -42,6 +43,8 @@ export type VerifyStage = 'building' | 'opening' | 'reading' | 'analysing';
 
 export interface VerifyOptions {
   categories: Record<CategoryId, boolean>;
+  /** The document is a photo: its output is searched for small text and number plates as well. */
+  photo?: boolean;
   region?: string;
   signal?: AbortSignal;
   onProgress?: (stage: VerifyStage, page: number, pages: number) => void;
@@ -116,8 +119,16 @@ async function crop(page: AnyCanvas, bbox: BBox): Promise<Blob> {
   return blob;
 }
 
-/** QR/barcodes and faces readable in an output page. Failures to load a reader are not leaks: they are skipped. */
-async function visionLeaks(page: AnyCanvas, categories: Record<CategoryId, boolean>, masked: Rect[], showing: Rect[], signal?: AbortSignal): Promise<{ category: CategoryId; bbox: BBox }[]> {
+/** QR/barcodes, faces and number plates readable in an output page. Failures to load a reader are not leaks: they are skipped. */
+async function visionLeaks(
+  page: AnyCanvas,
+  categories: Record<CategoryId, boolean>,
+  masked: Rect[],
+  showing: Rect[],
+  scene: SceneSession | null,
+  photo: boolean,
+  signal?: AbortSignal,
+): Promise<{ category: CategoryId; bbox: BBox }[]> {
   const out: { category: CategoryId; bbox: BBox }[] = [];
   const keep = (b: BBox) => maxOverlap(b, showing) < 0.5 && maxOverlap(b, masked) < 0.6;
   if (categories.qr) {
@@ -129,12 +140,22 @@ async function visionLeaks(page: AnyCanvas, categories: Record<CategoryId, boole
     }
   }
   abortIf(signal);
-  if (categories.face) {
+  if (categories.face && scene) {
     try {
-      const { findFaceBoxes, faceMask } = await import('../detect/vision/faces');
-      for (const f of await findFaceBoxes(page, { signal })) if (keep(f.box)) out.push({ category: 'face', bbox: faceMask(page, f.box) });
+      const { faceMask } = await import('../detect/vision/faces');
+      for (const f of await scene.faces()) if (keep(f.box)) out.push({ category: 'face', bbox: faceMask(page, f.box) });
     } catch (err) {
+      if (signal?.aborted) throw new CancelledError();
       console.warn('Double-check could not search for faces', err instanceof Error ? err.message : ''); // not a leak: nothing to report
+    }
+  }
+  abortIf(signal);
+  if (categories.vehicle_plate && photo && scene) {
+    try {
+      for (const bbox of await scene.plates()) if (keep(bbox)) out.push({ category: 'vehicle_plate', bbox });
+    } catch (err) {
+      if (signal?.aborted) throw new CancelledError();
+      console.warn('Double-check could not search for number plates', err instanceof Error ? err.message : '');
     }
   }
   return out;
@@ -165,17 +186,51 @@ export async function doubleCheck(doc: ReviewDocument, options: VerifyOptions): 
     const region = options.region ?? localeRegion();
     const residuals: Residual[] = [];
     let id = 1;
+    const photo = options.photo === true;
+    const { probeVision } = await import('../capabilities');
+    const engineReady = (await probeVision()).face === 'ready';
     for (let p = 0; p < pages; p++) {
-      const words = wordsFromOcr(ocr[p] ?? []);
+      let words = wordsFromOcr(ocr[p] ?? []);
       const masked: Rect[] = rects[p].filter((r) => r.enabled).map((r) => r.rect);
       const showing: Rect[] = rects[p].filter((r) => !r.enabled).map((r) => r.rect);
-      const { residuals: found } = analysePage({ words, masked, shown: showing }, { categories: options.categories, region });
-      // QR codes, barcodes and faces the output still shows (a different kind of leak: no text involved).
-      // One that sits on something the person chose to show is not reported.
-      for (const v of await visionLeaks(canvases[p], options.categories, masked, showing, signal)) {
-        residuals.push({ id: id++, page: p, category: v.category, boxes: [v.bbox], thumb: await crop(canvases[p], v.bbox) });
+      // The scene engine (faces, plates, small text on signs) looks at the OUTPUT page, like everything here.
+      let session: SceneSession | null = null;
+      const extra: { category: CategoryId; bbox: BBox }[] = [];
+      let sceneOnly: Word[] = [];
+      if (engineReady && (options.categories.face || photo)) {
+        try {
+          const { openScene } = await import('../detect/scene/client');
+          session = await openScene(canvases[p], { signal });
+          if (photo) {
+            const covered = words.filter((w) => (w.conf ?? 100) >= 70 && /[\p{L}\p{N}]{2,}/u.test(w.text)).map((w) => w.bbox);
+            const sceneWords = await session.text(covered);
+            if (sceneWords.length) {
+              const { addSceneWords, numericLineFindings } = await import('../detect/scene/words');
+              const added = addSceneWords(words, sceneWords).words;
+              sceneOnly = added;
+              for (const f of options.categories.phone ? numericLineFindings(added) : []) {
+                const bbox = f.bbox!;
+                if (maxOverlap(bbox, masked) < 0.6 && maxOverlap(bbox, showing) < 0.5) extra.push({ category: 'phone', bbox });
+              }
+            }
+          }
+        } catch (err) {
+          if (signal?.aborted) throw new CancelledError();
+          console.warn('Double-check could not run the photo search', err instanceof Error ? err.message : '');
+        }
       }
-      for (const r of found) residuals.push({ id: id++, page: p, category: r.category, boxes: r.boxes, thumb: await crop(canvases[p], r.bbox) });
+      try {
+        const { residuals: found } = analysePage({ words, masked, shown: showing }, { categories: options.categories, region });
+        if (sceneOnly.length) found.push(...analysePage({ words: sceneOnly, masked, shown: showing }, { categories: options.categories, region, sceneText: true }).residuals);
+        // QR codes, barcodes, faces and plates the output still shows (a different kind of leak: no text involved).
+        // One that sits on something the person chose to show is not reported.
+        for (const v of [...(await visionLeaks(canvases[p], options.categories, masked, showing, session, photo, signal)), ...extra]) {
+          residuals.push({ id: id++, page: p, category: v.category, boxes: [v.bbox], thumb: await crop(canvases[p], v.bbox) });
+        }
+        for (const r of found) residuals.push({ id: id++, page: p, category: r.category, boxes: r.boxes, thumb: await crop(canvases[p], r.bbox) });
+      } finally {
+        await session?.close();
+      }
     }
     return { version, residuals, checks, shown, pages };
   } finally {

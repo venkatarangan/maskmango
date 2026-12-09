@@ -12,7 +12,8 @@ import { bankAccount } from './bankAccount';
 import { phone } from './phone';
 import { email } from './email';
 import { dob } from './dob';
+import { vehiclePlate } from './vehiclePlate';
 
-export const rules: Rule[] = [aadhaar, pan, passport, ssn, epic, drivingLicence, gstin, ifsc, card, bankAccount, phone, email, dob];
+export const rules: Rule[] = [aadhaar, pan, passport, ssn, epic, drivingLicence, gstin, ifsc, card, bankAccount, phone, email, dob, vehiclePlate];
 export { findMrz } from './mrz';
 export type { Rule, RuleHit, RuleContext, ViewKind } from './types';

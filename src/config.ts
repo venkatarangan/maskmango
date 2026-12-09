@@ -66,32 +66,54 @@ export const config = {
       maxUpscaledLongEdge: 3600,
       maxSymbols: 8,
     },
-    face: {
-      minConfidence: 0.4, // low on purpose: small faded ID photos score low; tiles keep false alarms rare
-      // A merged detection is a face when its best score reaches `strong`, or reaches `weak` and at least
-      // `weakVotes` overlapping detections (tiles, scales) agree. Measured on the synthetic fixtures: real
-      // faces score 0.86 to 0.93, false alarms (a fold of cloth, blank card) 0.44 to 0.65 with 1 to 3 votes.
-      accept: { strong: 0.7, weak: 0.55, weakVotes: 5 },
-      nmsOverlap: 0.3, // detections overlapping more than this (intersection over union) are one face
-      // Overlapping tile grids on top of the full image (BlazeFace short-range sees faces that fill >~15% of its
-      // 128 px input, so a small photo needs a tile that is only a few times bigger than it).
-      grids: [
-        { minLongEdge: 500, cols: 2, rows: 2 },
-        { minLongEdge: 500, cols: 3, rows: 3 },
-        { minLongEdge: 1000, cols: 4, rows: 4 },
-      ],
-      pdfMaxGrid: 3, // scanned PDF pages skip grids finer than this (a long document stays quick)
-      tileOverlap: 0.25,
-      tileMaxEdge: 640, // a tile is shrunk to at most this many pixels before detection
-      // The mask is the face box grown by these shares of its size: sideways (each side), up (hair), down (chin).
-      expand: { side: 0.125, up: 0.4, down: 0.15 },
-      minAspect: 0.5, // width/height of a plausible face box
-      maxAspect: 1.6,
-      // Photo frame search (vision/frame.ts): how far from the face mask, as a multiple of its size, a border may be.
-      frame: { grow: { left: 1.3, right: 1.3, up: 0.8, down: 2 }, maxArea: 14, edgeStrength: 28, edgeShare: 0.6 },
-      modelPath: '/vision/blaze_face_short_range.tflite',
-      wasmLoaderPath: '/vision/vision_wasm_internal.js',
-      wasmBinaryPath: '/vision/vision_wasm_internal.wasm',
+    // Faces, plates and small text in photos: onnxruntime-web (one thread, no proxy) in a Web Worker, models from
+    // /vision/ (vendor/, see the README there for sources and licences). Loaded only when a page is searched.
+    scene: {
+      ort: { wasmPath: '/vision/ort/' },
+      models: {
+        face: '/vision/yunet.onnx',
+        plate: '/vision/plate-detector.onnx',
+        textDet: '/vision/ppocr-det.onnx',
+        textRec: '/vision/ppocr-rec.onnx',
+        textDict: '/vision/ppocr-dict.txt',
+      },
+      face: {
+        // YuNet (face_detection_yunet, MIT) over the tile pyramid: windows of `tile` pixels at full size, half, quarter...
+        tile: 640,
+        overlap: 0.2,
+        enlargeBelow: 900, // pictures smaller than this (long edge) are also searched at 2x
+        minScore: 0.3,
+        // Candidates are re-looked at canonical sizes (`verifySizes`); see decideFace() in scene/faceScan.ts.
+        // Measured on the owner's photos: real faces 0.85-0.95, dim or turned ones 0.6-0.85, false alarms (cloth
+        // patterns, painted lettering, wire tangles, floor spots) 0.4-0.78 and not found again at other sizes.
+        rules: { candidateMin: 0.4, sure: 0.85, verifySizes: [64, 96, 128], mid: { minScore: 0.55, top2Mean: 0.65 }, low: { minScore: 0.4, minOfAll: 0.65 }, minSide: 12, minSideDoubtful: 24 },
+        maxPhotoPixels: 40_000_000,
+        // The mask is the face box grown by these shares of its size: sideways (each side), up (hair), down (chin).
+        expand: { side: 0.125, up: 0.4, down: 0.15 },
+        // Photo frame search (vision/frame.ts): how far from the face mask, as a multiple of its size, a border may be.
+        frame: { grow: { left: 1.3, right: 1.3, up: 0.8, down: 2 }, maxArea: 14, edgeStrength: 28, edgeShare: 0.6 },
+      },
+      plate: {
+        // tinylens/license-plate-detector-small (D-FINE nano, Apache-2.0). Plates in everyday photos are 40-300 px, so a
+        // big photo is searched from half size down.
+        tile: 640,
+        overlap: 0.2,
+        minScore: 0.45,
+        bigPhotoEdge: 2000, // above this long edge the search starts at half size
+        padding: 0.12, // the mask is the plate box grown by this share on each side
+      },
+      text: {
+        // PP-OCRv4 text detection (DBNet) and PP-OCRv3 English recognition (both Apache-2.0) for small text in scenes.
+        tile: 960,
+        overlap: 0.12,
+        scale: 1,
+        db: { threshold: 0.3, boxScore: 0.55, unclipRatio: 1.6, minSide: 3 },
+        maxRegions: 150,
+        minHeight: 6, // page pixels: smaller regions are not legible
+        maxHeight: 400,
+        skipCovered: 0.7, // a region mostly inside a confident word the page OCR already read is skipped
+        numericLine: { minDigits: 9, minShare: 0.75 }, // a line of mostly digits on a sign is masked as a phone number
+      },
     },
     signature: {
       maxHeightFactor: 3, // search up to this many label heights above or beside the label...
@@ -201,6 +223,7 @@ export const config = {
     { id: 'address', label: 'Addresses', defaultOn: true },
     { id: 'qr', label: 'QR codes & barcodes', defaultOn: true },
     { id: 'face', label: 'Face photos', defaultOn: true },
+    { id: 'vehicle_plate', label: 'Vehicle number plates', defaultOn: true },
 
     { id: 'nationality', label: 'Nationality or country', defaultOn: false },
     { id: 'placeOfBirth', label: 'Place of birth', defaultOn: false },

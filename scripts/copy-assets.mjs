@@ -46,11 +46,18 @@ copyDir(nm('pdfjs-dist', 'standard_fonts'), out('pdfjs', 'standard_fonts'));
 copyDir(nm('pdfjs-dist', 'cmaps'), out('pdfjs', 'cmaps'));
 copyDir(nm('pdfjs-dist', 'iccs'), out('pdfjs', 'iccs'));
 
-// Vision: the QR/barcode reader (zxing-wasm, reader build), MediaPipe's WebAssembly runtime for face
-// detection, and the BlazeFace short-range model (vendor/, see its README for source and licence). Loaded
-// only when a page is searched; cached by the service worker on first use, never precached.
+// Vision: the QR/barcode reader (zxing-wasm, reader build); onnxruntime-web's WebAssembly runtime and the ONNX
+// models for faces, number plates and small text (vendor/models, see its README for sources and licences).
+// Loaded only when a page is searched; cached by the service worker on first use, never precached.
 copy(nm('zxing-wasm', 'dist', 'reader', 'zxing_reader.wasm'), out('vision', 'zxing_reader.wasm'));
-for (const f of ['vision_wasm_internal.js', 'vision_wasm_internal.wasm']) copy(nm('@mediapipe', 'tasks-vision', 'wasm', f), out('vision', f));
-copy(path.join(root, 'vendor', 'mediapipe', 'blaze_face_short_range.tflite'), out('vision', 'blaze_face_short_range.tflite'));
+for (const f of ['ort-wasm-simd-threaded.wasm', 'ort-wasm-simd-threaded.mjs']) copy(nm('onnxruntime-web', 'dist', f), out('vision', 'ort', f));
+const models = path.join(root, 'vendor', 'models');
+for (const [file, served] of [
+  ['yunet-2026may.onnx', 'yunet.onnx'],
+  ['plate-detector-small-int8.onnx', 'plate-detector.onnx'],
+  ['ppocr-v4-det.onnx', 'ppocr-det.onnx'],
+  ['ppocr-v3-en-rec.onnx', 'ppocr-rec.onnx'],
+  ['ppocr-en-dict.txt', 'ppocr-dict.txt'],
+]) copy(path.join(models, file), out('vision', served));
 
 console.log('copy-assets: public/ocr, public/pdfjs and public/vision are up to date');

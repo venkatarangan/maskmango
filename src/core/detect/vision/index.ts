@@ -13,6 +13,8 @@ import { aadhaarBackAddressBlocks, aadhaarFrontNameLines } from './layout';
 import { clearBoxes, signatureBox } from './ink';
 import { pageInk } from './page';
 import { config } from '../../../config';
+import type { SceneSession } from '../scene/client';
+import { faceMask } from './faces';
 
 export interface VisionInput {
   page: AnyCanvas;
@@ -24,12 +26,14 @@ export interface VisionInput {
   signal?: AbortSignal;
   /** Long documents: skip the slower tile passes (scanned PDFs). */
   quick?: boolean;
+  /** The scene engine over this page (faces, plates); null when it could not be opened. */
+  scene: SceneSession | null;
 }
 
 export interface VisionResult {
   findings: Finding[];
   /** What was not run or failed, for a note to the person ("Face detection is not available in this browser"). */
-  problems: ('qr' | 'face')[];
+  problems: ('qr' | 'face' | 'plate')[];
 }
 
 const asFindings = (category: CategoryId, boxes: BBox[], confidence: number): Finding[] => boxes.map((bbox) => ({ category, bbox, source: 'vision', confidence }));
@@ -38,7 +42,7 @@ export async function detectVision(input: VisionInput): Promise<VisionResult> {
   const { page, words, enabled, signal } = input;
   const out: Finding[] = [];
   const problems: VisionResult['problems'] = [];
-  const nothing = !(['qr', 'face', 'signature'] as const).some(enabled) && !input.docTypes.some((d) => d.startsWith('aadhaar'));
+  const nothing = !(['qr', 'face', 'vehicle_plate', 'signature'] as const).some(enabled) && !input.docTypes.some((d) => d.startsWith('aadhaar'));
   if (!config.layers.vision || nothing) return { findings: out, problems };
 
   const found: { category: string; boxes: BBox[] }[] = input.findings.map((f) => ({ category: f.category, boxes: findingBoxes(f, words) }));
@@ -67,13 +71,26 @@ export async function detectVision(input: VisionInput): Promise<VisionResult> {
 
   if (enabled('face') || (wantLayout && aadhaarFront)) {
     try {
-      const { detectFaces } = await import('./faces');
-      faceBoxes = (await detectFaces(page, { signal, maxGrid: input.quick ? config.vision.face.pdfMaxGrid : undefined })).masks;
+      if (!input.scene) throw new Error('no scene engine');
+      const faces = await input.scene.faces();
+      faceBoxes = faces.map((f) => faceMask(page, f.box));
       if (enabled('face')) out.push(...asFindings('face', faceBoxes, 0.8));
       found.push({ category: 'face', boxes: faceBoxes });
     } catch (err) {
+      if (signal?.aborted) return { findings: out, problems };
       if (enabled('face')) problems.push('face');
       console.warn('Face detection failed', err instanceof Error ? err.message : '');
+    }
+  }
+  if (signal?.aborted) return { findings: out, problems };
+
+  if (enabled('vehicle_plate') && input.scene) {
+    try {
+      out.push(...asFindings('vehicle_plate', await input.scene.plates(), 0.8));
+    } catch (err) {
+      if (signal?.aborted) return { findings: out, problems };
+      problems.push('plate');
+      console.warn('Number plate detection failed', err instanceof Error ? err.message : '');
     }
   }
   if (signal?.aborted) return { findings: out, problems };

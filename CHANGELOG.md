@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.4.0 (December 2026)
+
+Everyday photos (Phase 3.5): people, number plates and small print on signs, not just ID cards.
+
+- Photo or document: each picture is classified after the first OCR pass (text share, card templates and ID labels, size, colour and edge statistics). ID cards and scans behave exactly as before. Photos get a "Photo mode" note and the scene search below; ID cards do not download the photo-only models.
+- Faces (on by default): YuNet (OpenCV Zoo, MIT) on ONNX Runtime Web replaces MediaPipe BlazeFace. Overlapping 640 px windows over an image pyramid (full size, half, quarter), non-maximum suppression, a landmark sanity check, and a re-look at three canonical sizes that tells real faces from clothing patterns, painted lettering and wire tangles. Every visible face is masked, back-of-head views included. On the owner's three street photos BlazeFace found 2 faces between them; the new detector finds 7, 13 and 9, all of them real, with no false positives (see "Measured" in the README).
+- Vehicle number plates (new category, on by default, chip "Number plate"): a small plate detector (D-FINE nano fine-tuned on Open Images plates, Apache-2.0) over a tile pyramid, plus a text rule for Indian registrations (state, district, series, number; the Bharat series; OCR look-alike repair; "Vehicle No" and "Reg No" labels raise confidence).
+- Small text in photos: PP-OCR text detection (DBNet) finds text lines at any angle; each is straightened, enlarged, contrast-normalised and read with the PP-OCR English recogniser (Apache-2.0). The words go to the phone, email, ID-number and plate rules only (not to label or template logic). A line of mostly digits on a sign is masked whole as a phone number, because blurred signs lose their first and last digits. At most 150 regions per picture.
+- Double-check re-runs the face and plate search and the small-text search on the output of a photo.
+- The scene search runs in a Web Worker (the page keeps painting; Cancel stops it), with an in-thread fallback. The ONNX Runtime WebAssembly (14 MB, single-threaded, no proxy worker) and the models (YuNet 0.2 MB, plates 7 MB, text detector 4.7 MB, recogniser 9 MB) are self-hosted, loaded on first use, cached by the service worker and never precached. The Content-Security-Policy is unchanged. MediaPipe (15 MB of WebAssembly), its fetch guard and its dependency are gone.
+- A face mask grows to the photo frame where one is found, as before; settings and chips know the new category.
+- Tests: unit tests for YuNet decoding, landmark checks, merging and the re-look rule, tile planning, plate decoding and merging, text-region geometry (rotated rectangle to bounding box, straightening), CTC decoding, crop preparation, the classifier, the plate rules and the scene-word rules; a drawn street scene with posters of the Mona Lisa, a car with an invented plate and a shop board with an invented phone number (`npm run fixtures:scene`); end-to-end photo tests; a local-only regression run on real photos and ID samples (`npm run test:local`, needs a `test-samples/` folder that is never committed).
+
 ## 0.3.0 (December 2026)
 
 QR codes, faces and Indian languages (Phase 3), plus editing-safety fixes from the review of Phase 2.

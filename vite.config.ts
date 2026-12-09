@@ -37,6 +37,12 @@ function contentSecurityPolicy(): Plugin {
 
 export default defineConfig({
   base: '/',
+  resolve: {
+    // onnxruntime-web's default build embeds the 14 MB WebAssembly binary as an emitted asset (and the service
+    // worker build then refuses it). The "extern wasm" build loads the binary and its loader from wasmPaths
+    // instead: /vision/ort/, same origin, fetched only when a photo is searched.
+    alias: [{ find: /^onnxruntime-web\/wasm$/, replacement: resolve(import.meta.dirname, 'node_modules/onnxruntime-web/dist/ort.wasm.min.mjs') }],
+  },
   plugins: [
     svelte(),
     appVersion(),
@@ -73,7 +79,7 @@ export default defineConfig({
       workbox: {
         // Precached: the app, the PDF worker and decoders, the OCR worker and English data. The three OCR
         // cores (3.9 MB each, one per SIMD level), the CJK CMaps, the Indian-language data files and the
-        // vision engines (QR reader, face runtime and model) are cached the first time they are needed
+        // vision engines (QR reader, ONNX runtime and the face, plate and text models) are cached the first time they are needed
         // instead (see runtimeCaching); the app fetches the right OCR core when it is idle.
         globPatterns: ['**/*.{js,mjs,css,html,wasm,png,svg,webmanifest}', 'ocr/lang/eng.traineddata.gz', 'pdfjs/standard_fonts/*'],
         globIgnores: ['ocr/core/**', 'pdfjs/cmaps/**', 'vision/**'],
@@ -85,7 +91,7 @@ export default defineConfig({
             options: { cacheName: 'maskmango-engine-v1', cacheableResponse: { statuses: [200] } },
           },
           {
-            // Vision engines (QR reader, face runtime and model) and the Indian-language OCR data: fetched
+            // Vision engines (QR reader, ONNX runtime, face/plate/text models) and the Indian-language OCR data: fetched
             // once, when first used, then kept so they work offline. English is precached, not here.
             urlPattern: ({ url }) => url.pathname.startsWith('/vision/') || (url.pathname.startsWith('/ocr/lang/') && !url.pathname.endsWith('/eng.traineddata.gz')),
             handler: 'CacheFirst',

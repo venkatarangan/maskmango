@@ -1,0 +1,71 @@
+{
+  "file": "street-scene.jpg",
+  "kind": "image",
+  "mime": "image/jpeg",
+  "width": 2640,
+  "height": 1760.0000000000002,
+  "note": "Drawn street scene, not a photograph. Boxes are in image pixels. Faces are the public-domain Mona Lisa (the box is the head, not the poster); the number plate and the phone number are invented.",
+  "pii": [
+    {
+      "category": "face",
+      "text": "",
+      "bbox": {
+        "x": 231,
+        "y": 488,
+        "w": 142,
+        "h": 149
+      }
+    },
+    {
+      "category": "face",
+      "text": "",
+      "bbox": {
+        "x": 933,
+        "y": 322,
+        "w": 87,
+        "h": 90
+      }
+    },
+    {
+      "category": "face",
+      "text": "",
+      "bbox": {
+        "x": 2302,
+        "y": 498,
+        "w": 57,
+        "h": 59
+      }
+    },
+    {
+      "category": "phone",
+      "text": "Call 98765 43210",
+      "bbox": {
+        "x": 1450,
+        "y": 581,
+        "w": 173,
+        "h": 22
+      }
+    },
+    {
+      "category": "vehicle_plate",
+      "text": "MH 14 ZZ 4821",
+      "bbox": {
+        "x": 1201,
+        "y": 1157,
+        "w": 370,
+        "h": 92
+      }
+    }
+  ],
+  "keep": [
+    {
+      "label": "shop",
+      "bbox": {
+        "x": 1450,
+        "y": 506,
+        "w": 576,
+        "h": 62
+      }
+    }
+  ]
+}

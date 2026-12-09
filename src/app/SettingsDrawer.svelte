@@ -16,10 +16,10 @@
   function note(id: string): string | null {
     if (!vision) return null;
     if (id === 'qr') return vision.qr === 'builtin' ? 'Built-in' : vision.qr === 'downloaded' ? 'Downloaded' : 'Not available';
-    if (id === 'face') return vision.face === 'ready' ? 'Ready' : null;
+    if (id === 'face' || id === 'vehicle_plate') return vision.face === 'ready' ? 'Ready' : null;
     return null;
   }
-  const hidden = (id: string) => id === 'face' && vision?.face === 'unsupported';
+  const hidden = (id: string) => (id === 'face' || id === 'vehicle_plate') && vision?.face === 'unsupported';
   const picked = $derived(languageBytes(settings.languages));
 
   $effect(() => {

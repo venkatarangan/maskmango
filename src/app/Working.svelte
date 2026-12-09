@@ -11,7 +11,7 @@
       case 'reading':
         return multi ? `Reading page ${p.page} of ${p.pages}…` : 'Reading the text…';
       case 'finding':
-        return 'Finding personal info…';
+        return p.detail ?? 'Finding personal info…';
       case 'masking':
         return 'Masking…';
       default:
@@ -20,11 +20,11 @@
   }
 
   // Share of the whole job, weighted: reading is the slow part.
-  const WEIGHT = { opening: [0, 0.02], reading: [0.02, 0.8], finding: [0.8, 0.85], masking: [0.85, 1], saving: [1, 1] } as const;
+  const WEIGHT = { opening: [0, 0.02], reading: [0.02, 0.6], finding: [0.6, 0.92], masking: [0.92, 1], saving: [1, 1] } as const;
   function overall(p: Progress | null): number | undefined {
     if (!p || p.pages === 0) return undefined;
     const [from, to] = WEIGHT[p.stage];
-    const within = from + (to - from) * (p.stage === 'reading' ? (p.fraction ?? 0) : 1);
+    const within = from + (to - from) * (p.stage === 'reading' || p.stage === 'finding' ? (p.fraction ?? 0) : 1);
     return Math.min(1, (p.page - 1 + within) / p.pages);
   }
   const value = $derived(overall(job.progress));

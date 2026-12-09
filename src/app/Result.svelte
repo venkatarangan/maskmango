@@ -127,6 +127,7 @@
     {#if session.showOriginal}<span class="badge" role="status">Original, not masked</span>{/if}
   </div>
 
+  {#if result.sceneKind}<p class="hint" data-testid="photo-mode">Photo mode: faces, number plates and small text on signs were searched for as well. Check the preview, since far-away or blurred ones can be missed.</p>{/if}
   {#each result.notes as note (note)}<p class="hint">{note}</p>{/each}
 
   <div class="actions" data-testid="actions" data-prepared={session.prepared}>

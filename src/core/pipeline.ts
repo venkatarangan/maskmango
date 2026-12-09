@@ -2,10 +2,13 @@
 // the review state (src/core/review): the original page pixels are kept so every mask can be changed.
 // Pages go one at a time, so memory stays bounded.
 import { config, type CategoryId, type DpiMode, type NoiseLevel } from '../config';
-import { releaseCanvas } from './canvas';
+import { context2d, createCanvas, releaseCanvas } from './canvas';
+import { classify, pixelStats, wantsScene, type SceneKind } from './detect/classify';
 import { detect, localeRegion } from './detect';
+import { findingBoxes } from './detect/boxes';
+import { unionBox } from './detect/text';
 import type { AnyCanvas } from './canvas';
-import type { Finding, Word } from './detect/types';
+import type { BBox, Finding, Word } from './detect/types';
 import { ENCODABLE } from './export/image';
 import { maskedFileName } from './export/filename';
 import { CancelledError } from './load/errors';
@@ -14,6 +17,13 @@ import { hasLargeImage, ocrImageRegions, resolveDpi } from './load/dpi';
 import type { RedactStyle } from './redact';
 import { ReviewDocument, type ReviewPageInit } from './review/document';
 import { PageKeeper, type HeldPage } from './review/pages';
+
+/** Share of box `a` that lies inside box `b`. */
+function share(a: BBox, b: BBox): number {
+  const w = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
+  const h = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
+  return w > 0 && h > 0 ? (w * h) / Math.max(1, a.w * a.h) : 0;
+}
 
 export interface ProcessSettings {
   categories: Record<CategoryId, boolean>;
@@ -32,8 +42,10 @@ export interface Progress {
   /** 1-based page being worked on, and the total. */
   page: number;
   pages: number;
-  /** 0..1 within the stage when known (OCR). */
+  /** 0..1 within the stage when known (OCR, photo search). */
   fraction?: number;
+  /** What the stage is doing, when that is more than its name ("Looking for faces"). */
+  detail?: string;
 }
 
 export interface ProcessResult {
@@ -44,6 +56,8 @@ export interface ProcessResult {
   doc: ReviewDocument;
   usedOcr: boolean;
   notes: string[];
+  /** 'photo' or 'mixed' when the photo search (small text on signs, number plates) was run on a page. */
+  sceneKind?: SceneKind;
 }
 
 export interface ProcessOptions {
@@ -71,22 +85,133 @@ interface PageContext {
   mayHaveFaces?: boolean;
   /** Long documents: quicker vision passes. */
   quick?: boolean;
+  /** Pictures only: a photograph may need the scene search (small text, plates); PDF pages never do. */
+  allowScene?: boolean;
+  onDetail?: (detail: string, fraction?: number) => void;
 }
 
-/** Text detectors, then the vision ones (QR/barcodes, faces, signatures, bilingual card lines). */
-async function detectPage(ctx: PageContext, notes: Set<string>): Promise<Finding[]> {
-  const { settings, words } = ctx;
-  const { findings, docTypes } = detect(words, { enabled: settings.categories, region: localeRegion() });
+interface PageDetection {
+  findings: Finding[];
+  /** The words, plus those read from small text in the scene. */
+  words: Word[];
+  kind: SceneKind;
+}
+
+const SCENE_STAGES: Record<string, string> = {
+  faces: 'Looking for faces…',
+  plates: 'Looking for number plates…',
+  'text-find': 'Looking for small text…',
+  'text-read': 'Reading small text…',
+};
+
+/** Text detectors, then the photo search (small text), then the vision ones (QR/barcodes, faces, plates, signatures, bilingual card lines). */
+async function detectPage(ctx: PageContext, notes: Set<string>): Promise<PageDetection> {
+  const { settings, signal } = ctx;
+  let words = ctx.words;
+  const region = localeRegion();
+  const first = detect(words, { enabled: settings.categories, region });
+  let findings = first.findings;
   const on = (c: string) => settings.categories[c as CategoryId] === true;
-  // Faces need WebAssembly SIMD; where it is missing the option is hidden in Settings and nothing is searched.
+
+  // Photo or document? Photos get the scene search; ID cards and scans do not pay for it.
+  let kind: SceneKind = 'document';
+  if (ctx.allowScene) {
+    const thumb = createCanvas(Math.max(1, Math.round(ctx.canvas.width * Math.min(1, 200 / Math.max(ctx.canvas.width, ctx.canvas.height)))), Math.max(1, Math.round(ctx.canvas.height * Math.min(1, 200 / Math.max(ctx.canvas.width, ctx.canvas.height)))));
+    try {
+      const c = context2d(thumb, { willReadFrequently: true });
+      c.drawImage(ctx.canvas, 0, 0, thumb.width, thumb.height);
+      const img = c.getImageData(0, 0, thumb.width, thumb.height);
+      const stats = pixelStats(img.data, img.width, img.height);
+      const cl = classify({ width: ctx.canvas.width, height: ctx.canvas.height, words, findings, docTypes: first.docTypes, stats });
+      console.info('[classify]', cl.kind, JSON.stringify({ ...cl.signals, ...stats }));
+      kind = cl.kind;
+    } finally {
+      releaseCanvas(thumb);
+    }
+  }
+  const scene = wantsScene(kind);
+
+  // Faces need WebAssembly with SIMD (ONNX Runtime uses it too); where it is missing the option is hidden in Settings and nothing is searched.
   const { probeVision } = await import('./capabilities');
-  const wantFace = on('face') && ctx.mayHaveFaces !== false && (await probeVision()).face === 'ready';
-  const enabled = (c: string) => (c === 'face' ? wantFace : on(c));
-  const { detectVision } = await import('./detect/vision');
-  const vision = await detectVision({ page: ctx.canvas, words, findings, docTypes, enabled, signal: ctx.signal, quick: ctx.quick });
-  if (vision.problems.includes('qr')) notes.add('QR codes and barcodes could not be searched for in this browser, so check them yourself.');
-  if (vision.problems.includes('face')) notes.add('Face photos could not be searched for (the face model did not load), so check them yourself.');
-  return [...findings, ...vision.findings]; // box findings are never merged with word findings
+  const engineReady = (await probeVision()).face === 'ready';
+  const wantFace = on('face') && ctx.mayHaveFaces !== false && engineReady;
+  const wantPlate = on('vehicle_plate') && scene && engineReady;
+  const wantText = scene && engineReady;
+  const aadhaarFront = first.docTypes.includes('aadhaar-front');
+  const wantSession = engineReady && (wantFace || wantPlate || wantText || aadhaarFront);
+
+  let session: import('./detect/scene/client').SceneSession | null = null;
+  if (wantSession) {
+    try {
+      const { openScene } = await import('./detect/scene/client');
+      session = await openScene(ctx.canvas, {
+        signal,
+        onProgress: (p) => ctx.onDetail?.(SCENE_STAGES[p.stage] ?? 'Searching the photo…', p.fraction),
+      });
+    } catch (err) {
+      if (signal?.aborted) throw err;
+      console.warn('Photo search could not start', err instanceof Error ? err.message : '');
+    }
+  }
+  try {
+    if (session && wantText) {
+      try {
+        const sceneWords = await session.text(coveredBoxes(words));
+        if (sceneWords.length) {
+          const { addSceneWords, numericLineFindings } = await import('./detect/scene/words');
+          const added = addSceneWords(words, sceneWords);
+          words = [...words, ...added.words];
+          // Small text is searched on its own and only by the rules (phone, email, ID numbers, plates): label
+          // proximity and card templates need the real lines of a document and misfire on scattered sign text.
+          const known = findings.map((f) => ({ category: f.category, box: unionBox(findingBoxes(f, words)) }));
+          const fromScene = detect(added.words, { enabled: settings.categories, region })
+            .findings.filter((f) => f.source === 'rule')
+            // what the page OCR already found (the same number read twice) is not added again
+            .filter((f) => {
+              const box = unionBox(findingBoxes(f, words));
+              return !known.some((k) => k.category === f.category && Math.max(share(box, k.box), share(k.box, box)) >= 0.6);
+            });
+          findings = [...findings, ...fromScene];
+          if (on('phone')) {
+            // A line of digits is masked whole (the ends are what the recogniser misses); the narrower phone findings it covers are dropped.
+            const lines = numericLineFindings(added.words);
+            const covers = (f: Finding) => f.category === 'phone' && !f.bbox && lines.some((l) => share(unionBox(findingBoxes(f, words)), l.bbox!) >= 0.6);
+            findings = [...findings.filter((f) => !covers(f)), ...lines];
+          }
+        }
+      } catch (err) {
+        if (signal?.aborted) throw err;
+        notes.add('Small text on signs could not be searched for, so check signs and number plates yourself.');
+        console.warn('Scene text search failed', err instanceof Error ? err.message : '');
+      }
+    }
+    const enabled = (c: string) => (c === 'face' ? wantFace : c === 'vehicle_plate' ? wantPlate : on(c));
+    const { detectVision } = await import('./detect/vision');
+    const vision = await detectVision({ page: ctx.canvas, words, findings, docTypes: first.docTypes, enabled, signal, quick: ctx.quick, scene: session });
+    if (vision.problems.includes('qr')) notes.add('QR codes and barcodes could not be searched for in this browser, so check them yourself.');
+    if (vision.problems.includes('face')) notes.add('Face photos could not be searched for (the face model did not load), so check them yourself.');
+    if (vision.problems.includes('plate')) notes.add('Number plates could not be searched for (the plate model did not load), so check them yourself.');
+    // A number plate the model found and the text rule read are one plate: keep the model's box.
+    const plateBoxes = vision.findings.filter((f) => f.category === 'vehicle_plate' && f.bbox).map((f) => f.bbox!);
+    const byId = new Map(words.map((w) => [w.id, w]));
+    const kept = plateBoxes.length
+      ? findings.filter((f) => {
+          if (f.category !== 'vehicle_plate' || !f.wordIds?.length) return true;
+          const ws = f.wordIds.map((id) => byId.get(id)).filter((w): w is Word => !!w);
+          if (!ws.length) return true;
+          const u = unionBox(ws.map((w) => w.bbox));
+          return !plateBoxes.some((b) => share(u, b) >= 0.6);
+        })
+      : findings;
+    return { findings: [...kept, ...vision.findings], words, kind }; // box findings are never merged with word findings
+  } finally {
+    await session?.close();
+  }
+}
+
+/** Boxes of words the page OCR read confidently: the scene search does not read those regions again. */
+function coveredBoxes(words: Word[]) {
+  return words.filter((w) => (w.conf ?? 100) >= 70 && /[\p{L}\p{N}]{2,}/u.test(w.text)).map((w) => w.bbox);
 }
 
 export async function processFile(file: File, kind: 'image' | 'pdf', mime: string, opts: ProcessOptions): Promise<ProcessResult> {
@@ -106,12 +231,16 @@ async function processImage(file: File, mime: string, opts: ProcessOptions): Pro
     onProgress?.({ stage: 'reading', page: 1, pages: 1, fraction: 0 });
     const { recognize, setOcrLanguages } = await import('./ocr');
     await setOcrLanguages(settings.languages ?? []);
-    const words = wordsFromOcr(await recognize(canvas, (fraction) => onProgress?.({ stage: 'reading', page: 1, pages: 1, fraction })));
+    const ocrWords = wordsFromOcr(await recognize(canvas, (fraction) => onProgress?.({ stage: 'reading', page: 1, pages: 1, fraction })));
     checkAbort(signal);
 
     onProgress?.({ stage: 'finding', page: 1, pages: 1 });
     const problems = new Set<string>();
-    const findings = await detectPage({ canvas, words, settings, signal }, problems);
+    const detection = await detectPage(
+      { canvas, words: ocrWords, settings, signal, allowScene: true, onDetail: (detail, fraction) => onProgress?.({ stage: 'finding', page: 1, pages: 1, detail, fraction }) },
+      problems,
+    );
+    const { findings, words } = detection;
     notes.push(...problems);
     checkAbort(signal);
 
@@ -119,7 +248,7 @@ async function processImage(file: File, mime: string, opts: ProcessOptions): Pro
     source = await new PageKeeper().keep(canvas);
     const outputName = maskedFileName(file.name, ENCODABLE.has(mime) ? mime : 'image/png');
     const doc = new ReviewDocument({ kind: 'image', mime, inputName: file.name, outputName, style: styleOf(settings), pages: [{ words, findings, source, widthPt: 0, heightPt: 0 }] });
-    return { kind: 'image', inputName: file.name, outputName, doc, usedOcr: true, notes };
+    return { kind: 'image', inputName: file.name, outputName, doc, usedOcr: true, notes, sceneKind: wantsScene(detection.kind) ? detection.kind : undefined };
   } catch (err) {
     source?.dispose();
     throw err;
@@ -173,7 +302,11 @@ async function processPdf(file: File, opts: ProcessOptions): Promise<ProcessResu
         checkAbort(signal);
 
         onProgress?.({ stage: 'finding', page: i, pages: n });
-        const findings = await detectPage({ canvas, words, settings, signal, mayHaveFaces: scanned || info.images.count > 0, quick: n > 3 }, problems);
+        const detection = await detectPage(
+          { canvas, words, settings, signal, mayHaveFaces: scanned || info.images.count > 0, quick: n > 3, onDetail: (detail, fraction) => onProgress?.({ stage: 'finding', page: i, pages: n, detail, fraction }) },
+          problems,
+        );
+        const findings = detection.findings;
         checkAbort(signal);
 
         onProgress?.({ stage: 'masking', page: i, pages: n });

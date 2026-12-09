@@ -45,7 +45,7 @@ export async function nativeBarcodeFormats(): Promise<string[] | null> {
 export interface VisionCapabilities {
   /** QR and barcode reading: built into the browser, a downloaded reader (zxing-wasm), or not possible here. */
   qr: 'builtin' | 'downloaded' | 'unavailable';
-  /** Face detection needs WebAssembly with SIMD and canvas drawing. */
+  /** Photo search (faces, plates, small text) runs ONNX Runtime Web: WebAssembly with SIMD, and canvas drawing. */
   face: 'ready' | 'unsupported';
 }
 

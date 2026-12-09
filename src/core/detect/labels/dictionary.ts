@@ -6,7 +6,7 @@ import type { CategoryId } from '../../../config';
 import { regionalLabelDefs } from './regional';
 
 /** Number-bearing labels that make a nearby number acceptable to a rule (e.g. "A/c No" -> bank account). */
-export type HintKind = 'aadhaar' | 'pan' | 'passport' | 'ssn' | 'dl' | 'voter' | 'gstin' | 'ifsc' | 'account' | 'card' | 'phone' | 'dob' | 'signature';
+export type HintKind = 'aadhaar' | 'pan' | 'passport' | 'ssn' | 'dl' | 'voter' | 'gstin' | 'ifsc' | 'account' | 'card' | 'phone' | 'dob' | 'signature' | 'plate';
 
 export interface LabelDef {
   id: string;
@@ -75,6 +75,7 @@ const baseLabelDefs: LabelDef[] = [
   { id: 'h-account', kind: 'hint', hint: 'account', patterns: ['a\\s*/\\s*c(?:\\s*(?:no|number|#))?', 'acc(?:ount|t)?\\.?\\s*(?:no|number|num|#)', 'acc(?:ount|t)(?=\\s*[:\\-–#]|\\s+\\d{9,18}(?!\\d))', 'bank\\s*account(?:\\s*(?:no|number))?', 'खाता\\s*(?:संख्या|नंबर)?'] },
   { id: 'h-card', kind: 'hint', hint: 'card', patterns: ['(?:credit|debit|atm)\\s*card(?:\\s*(?:no|number|#))?', 'card\\s*(?:no|number|#)'] },
   { id: 'h-phone', kind: 'hint', hint: 'phone', patterns: ['phone(?:\\s*(?:no|number|num))?', 'mobile(?:\\s*(?:no|number|num|phone))?', 'mob(?:\\.|ile)?(?:\\s*(?:no|number))?', 'tel(?:ephone)?(?:\\s*(?:no|number))?', 'contact(?:\\s*(?:no|number|num|details))?', 'cell(?:\\s*(?:no|number))?', 'ph\\.?\\s*(?:no|number)?', 'मोबाइल(?:\\s*(?:नंबर))?', 'फोन'] },
+  { id: 'h-plate', kind: 'hint', hint: 'plate', patterns: ['vehi?cle\\s*(?:no|number|num|reg(?:istration)?(?:\\s*(?:no|number))?)', 'veh\\.?\\s*(?:no|number)', 'reg(?:istration)?\\.?\\s*(?:no|number|num)', 'number\\s*plate', 'licen[cs]e\\s*plate'] },
   { id: 'h-dob', kind: 'hint', hint: 'dob', patterns: ['d\\.?\\s?o\\.?\\s?b\\.?', 'date\\s+of\\s+birth', 'birth\\s*date', 'birthdate', 'year\\s+of\\s+birth', 'yob', 'born(?:\\s+on)?', 'जन्म\\s*(?:की\\s*)?(?:तिथि|तिथी|वर्ष|तारीख)', 'जन्मतिथि'] },
 
   // ---- optional categories (off unless the visitor turns them on in Settings) ----

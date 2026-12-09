@@ -281,15 +281,17 @@ test('vision engines load only when needed, only from our origin, under the stri
   await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
   // the first download does not include the vision engines or the model
   expect(requested.filter((u) => u.includes('/vision/'))).toEqual([]);
-  expect((await cachedUrls(page)).filter((u) => u.includes('/vision/') || u.includes('zxing') || u.includes('blaze_face'))).toEqual([]);
+  expect((await cachedUrls(page)).filter((u) => u.includes('/vision/') || u.includes('zxing') || u.includes('.onnx'))).toEqual([]);
 
   const fx = fixture('aadhaar-qr-front');
   await maskFile(page, fx.path);
   const used = requested.filter((u) => u.includes('/vision/'));
   const origin = new URL(page.url()).origin;
-  for (const name of ['zxing_reader.wasm', 'vision_wasm_internal.js', 'vision_wasm_internal.wasm', 'blaze_face_short_range.tflite']) {
+  for (const name of ['zxing_reader.wasm', 'yunet.onnx', 'ort/ort-wasm-simd-threaded.wasm', 'ort/ort-wasm-simd-threaded.mjs']) {
     expect(used, name).toContain(`${origin}/vision/${name}`);
   }
+  // an ID card is a document: the photo-only models (plates, small text) are not downloaded for it
+  for (const name of ['plate-detector.onnx', 'ppocr-det.onnx', 'ppocr-rec.onnx']) expect(used, name).not.toContain(`${origin}/vision/${name}`);
   expect(violations, 'no Content-Security-Policy violation').toEqual([]);
   // kept by the service worker's runtime cache after first use
   await expect.poll(async () => (await cachedUrls(page)).filter((u) => u.includes('/vision/')).length, { timeout: 15_000 }).toBeGreaterThanOrEqual(4);

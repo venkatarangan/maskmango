@@ -44,7 +44,16 @@ describe('Phase 3 fixtures', () => {
     const fonts = fs.readFileSync(path.join(dir, 'fonts/README.md'), 'utf8');
     expect(fonts).toMatch(/SIL Open Font License/);
     expect(fs.existsSync(path.join(dir, 'fonts/OFL.txt'))).toBe(true);
-    const model = fs.readFileSync(path.resolve(dir, '../../vendor/mediapipe/README.md'), 'utf8');
-    expect(model).toMatch(/Apache/);
+    const model = fs.readFileSync(path.resolve(dir, '../../vendor/models/README.md'), 'utf8');
+    expect(model).toMatch(/Apache-2.0/);
+  });
+  it('the street scene lists three faces, an invented plate and an invented phone number', () => {
+    const meta = JSON.parse(fs.readFileSync(path.join(dir, 'street-scene.json'), 'utf8'));
+    const by = (c: string) => meta.pii.filter((r: { category: string }) => r.category === c);
+    expect(by('face')).toHaveLength(3);
+    expect(by('vehicle_plate')).toHaveLength(1);
+    expect(by('vehicle_plate')[0].text).toBe('MH 14 ZZ 4821');
+    expect(by('phone')[0].text).toMatch(/98765 43210/);
+    expect(meta.width * meta.height).toBeGreaterThan(4_000_000);
   });
 });

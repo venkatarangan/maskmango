@@ -19,6 +19,8 @@ export interface Word {
   line: number;
   /** OCR confidence 0..100; absent for words from a PDF text layer. */
   conf?: number;
+  /** Small-text words read in a photo: the box of the whole detected line they belong to. */
+  lineBox?: BBox;
 }
 
 export type FindingSource = 'rule' | 'label' | 'template' | 'vision' | 'ner' | 'gemini-nano' | 'qwen' | 'verify' | 'manual';

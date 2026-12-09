@@ -40,7 +40,7 @@ function edgeShare(img: Luma, side: Side, at: number, from: number, to: number, 
  * The photo frame around `box` (inside `img`, whose coordinates the box shares), or null when no frame is
  * found on all four sides. Each border is looked for within `opts.grow[side === 'top' ? 'up' : side === 'bottom' ? 'down' : side]` times the box's size from it.
  */
-export function findFrame(img: Luma, box: BBox, opts = config.vision.face.frame): BBox | null {
+export function findFrame(img: Luma, box: BBox, opts = config.vision.scene.face.frame): BBox | null {
   const { width, height } = img;
   const x0 = Math.round(box.x);
   const y0 = Math.round(box.y);

@@ -345,6 +345,7 @@ export class ReviewSession {
       const { doubleCheck } = await import('../core/verify');
       const report = await doubleCheck(this.doc, {
         categories: { ...settings.categories },
+        photo: this.result.sceneKind !== undefined,
         signal,
         onProgress: (stage, page, pages) => {
           if (this.verify.status === 'running') this.verify = { ...this.verify, stage, page, pages };

@@ -249,6 +249,7 @@ auto-verify OFF; output same format; theme follows system.
 | **1 Core** | Image+PDF load, text layer, OCR (eng), L0 rules/validators/labels, redaction, export same format, Download/Share | Synthetic Aadhaar/PAN/passport/SSN/payslip samples masked correctly; PDF output has no text |
 | **2 Review & verify** | Box editing, category toggles, Double-check | Residual detection works on deliberately under-masked sample |
 | **3 Vision-lite + languages** | QR/barcode, faces, Indic tessdata on demand + regional labels | Aadhaar QR + photo masked; Hindi label sample works |
+| **3.5 Photos** | Everyday photos as first-class: photo-vs-document classifier; all faces (YuNet small-face detector on onnxruntime-web, fused/replacing BlazeFace); **vehicle number plates** (MIT plate-detector ONNX + plate regex); **small text in scenes** (text-region detector, e.g. PP-OCR det ONNX, Apache-2.0 → crop/deskew/upscale → OCR) so phone numbers on signs are caught; local-only real-sample regression test | All visible faces and plates in owner's sample photos masked; sign phone numbers masked; synthetic suite still green |
 | **4 AI layers** | Capabilities probe, NER (L2), Gemini Nano (L3a), Qwen WebGPU (L3b), adaptive UI | Names/addresses in free text caught; graceful fallback on unsupported devices |
 | **5 Polish & release** | About, README, notices, a11y, perf on low-end Android, v1.0 tag | Lighthouse PWA/a11y pass; manual test matrix (Chrome/Edge/Firefox/Safari, Android/iOS) |
 
@@ -278,3 +279,6 @@ Test data: **synthetic only** (generated fake IDs with valid checksums) — neve
 | 12 | Qwen weights from Hugging Face, opt-in only, pinned revision | 2026-12-09 |
 | 13 | PDF DPI default = same as original (fallback 150); Small/Medium/Large override | 2026-12-09 |
 | 14 | Per-item un-mask + manual rectangle masks (Phase 2), Sonnet verifies them and their side effects | 2026-12-09 |
+| 15 | Everyday photos are first-class: mask all faces (slower is OK) | 2026-12-09 |
+| 16 | New categories: vehicle number plates (default ON); phone numbers on signs via small-text OCR | 2026-12-09 |
+| 17 | Owner's real samples in test-samples/ (gitignored, local only) drive a local regression test; ID samples to follow | 2026-12-09 |

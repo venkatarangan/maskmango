@@ -16,12 +16,16 @@ MaskMango is licensed under the MIT licence. It uses the open-source software be
 | [Tesseract trained data](https://github.com/tesseract-ocr/tessdata_best) via @tesseract.js-data/eng (English, best, integer model) | Apache-2.0 | OCR language data |
 | Tesseract trained data for Hindi, Tamil, Telugu, Kannada, Malayalam, Bengali, Marathi, Gujarati, Punjabi, Odia and Urdu, via @tesseract.js-data/hin, tam, tel, kan, mal, ben, mar, guj, pan, ori and urd (same "best, integer" build) | Apache-2.0 | OCR language data, downloaded only when a language is chosen |
 | [zxing-wasm](https://github.com/Sec-ant/zxing-wasm) (reader build; WebAssembly build of [zxing-cpp](https://github.com/zxing-cpp/zxing-cpp)) | MIT (zxing-wasm), Apache-2.0 (zxing-cpp) | Finding QR codes and barcodes when the browser cannot; the .wasm file is served from the site |
-| [MediaPipe Tasks Vision](https://github.com/google-ai-edge/mediapipe) (@mediapipe/tasks-vision: JavaScript, WebAssembly runtime) | Apache-2.0 | Running the face detector; served from the site, its usage reporting is blocked |
-| [BlazeFace short-range face detector model](https://storage.googleapis.com/mediapipe-assets/MediaPipe%20BlazeFace%20Model%20Card%20(Short%20Range).pdf) (blaze_face_short_range.tflite, see vendor/mediapipe/README.md) | Apache-2.0 | Detecting faces |
+| [ONNX Runtime Web](https://github.com/microsoft/onnxruntime) (onnxruntime-web: JavaScript and the single-threaded WebAssembly build) | MIT | Running the photo models; the .wasm and loader are served from the site |
+| [YuNet face detector](https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet) (face_detection_yunet_2026may.onnx, from the libfacedetection.train project of Shiqi Yu and colleagues) | MIT (Copyright 2020 Shiqi Yu) | Detecting faces |
+| [License plate detector](https://huggingface.co/tinylens/license-plate-detector-small) (tinylens/license-plate-detector-small, int8 ONNX; D-FINE nano fine-tuned from [ustc-community/dfine-nano-coco](https://huggingface.co/ustc-community/dfine-nano-coco)) | Apache-2.0 | Detecting vehicle number plates. Trained on the Open Images Dataset V7 (boxes by Google LLC under CC BY 4.0; the images carry a CC BY 2.0 licence from their authors) |
+| [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR) PP-OCRv4 text detection (DBNet) and PP-OCRv3 English text recognition, as ONNX files from [RapidOCR](https://github.com/RapidAI/RapidOCR) (SWHL/RapidOCR) | Apache-2.0 | Finding and reading small text on signs in photos |
 | [libphonenumber-js](https://gitlab.com/catamphetamine/libphonenumber-js) | MIT | Checking phone numbers (uses Google's libphonenumber metadata, Apache-2.0) |
 | [wasm-feature-detect](https://github.com/GoogleChromeLabs/wasm-feature-detect) | Apache-2.0 | Choosing the right OCR core for the browser |
 
-Later phases add Transformers.js and Comlink (MIT or Apache-2.0); they will be listed here when they ship.
+Later phases add Transformers.js (which uses the same ONNX Runtime Web) and Comlink (MIT or Apache-2.0); they will be listed here when they ship.
+
+Model files, sources, revisions and checksums are in [vendor/models/README.md](vendor/models/README.md); the licence texts sit next to them.
 
 ## For building and testing only
 
@@ -29,7 +33,7 @@ Vite, vite-plugin-pwa, @sveltejs/vite-plugin-svelte, svelte-check, Vitest, [qrco
 
 ### Test data
 
-- The face in the test documents is Leonardo da Vinci's *Mona Lisa* (public domain), see tests/fixtures/sources/README.md. No real person's photo is used.
+- The face in the test documents and in the drawn street scene is Leonardo da Vinci's *Mona Lisa* (public domain), see tests/fixtures/sources/README.md. No real person's photo is used. The number plate and phone number in the street scene are invented.
 - The Hindi and Tamil text in the test documents is set in [Noto Sans Devanagari and Noto Sans Tamil](https://github.com/notofonts/notofonts.github.io) (SIL Open Font License 1.1), kept in tests/fixtures/fonts with the licence. They are not shipped with the app.
 
 ## Branding

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { config } from '../../../src/config';
-import { acceptFaces, barcodeScanPlan, containment, cornersToBox, expandFace, faceScanPlan, iou, mergeBoxes, nms, plausibleFace, tileRects, toPage, type Detection } from '../../../src/core/detect/vision/geometry';
+import { barcodeScanPlan, containment, cornersToBox, expandFace, iou, mergeBoxes, tileRects, toPage } from '../../../src/core/detect/vision/geometry';
 
 const box = (x: number, y: number, w: number, h: number) => ({ x, y, w, h });
 
@@ -11,44 +11,6 @@ describe('overlap measures', () => {
     expect(iou(box(0, 0, 10, 10), box(5, 0, 10, 10))).toBeCloseTo(1 / 3);
     expect(containment(box(0, 0, 100, 100), box(10, 10, 20, 20))).toBe(1);
     expect(containment(box(0, 0, 10, 10), box(5, 5, 10, 10))).toBeCloseTo(0.25);
-  });
-});
-
-describe('non-maximum suppression', () => {
-  const d = (b: ReturnType<typeof box>, score: number): Detection => ({ box: b, score });
-  it('keeps the best of boxes on the same face and counts the votes', () => {
-    const out = nms([d(box(100, 100, 50, 50), 0.6), d(box(104, 102, 50, 50), 0.9), d(box(98, 101, 52, 50), 0.7)]);
-    expect(out).toHaveLength(1);
-    expect(out[0].score).toBe(0.9);
-    expect(out[0].votes).toBe(3);
-  });
-  it('keeps separate faces apart', () => {
-    const out = nms([d(box(0, 0, 50, 50), 0.9), d(box(200, 0, 50, 50), 0.8)]);
-    expect(out.map((o) => o.score)).toEqual([0.9, 0.8]);
-    expect(out.every((o) => o.votes === 1)).toBe(true);
-  });
-  it('swallows a part of a face that a tile saw (contained, small overlap ratio)', () => {
-    const out = nms([d(box(100, 100, 100, 100), 0.9), d(box(110, 110, 30, 30), 0.5)]);
-    expect(out).toHaveLength(1);
-  });
-  it('does not change its input', () => {
-    const input = [d(box(0, 0, 10, 10), 0.5), d(box(0, 0, 10, 10), 0.6)];
-    nms(input);
-    expect(input[0].votes).toBeUndefined();
-  });
-});
-
-describe('which merged detections are faces', () => {
-  const rule = { strong: 0.7, weak: 0.55, weakVotes: 5 };
-  const m = (score: number, votes: number): Detection => ({ box: box(0, 0, 10, 10), score, votes });
-  it('accepts a confident detection with a single vote', () => expect(acceptFaces([m(0.9, 1)], rule)).toHaveLength(1));
-  it('accepts a fairly confident detection when many tiles agree', () => expect(acceptFaces([m(0.6, 6)], rule)).toHaveLength(1));
-  it('rejects a fairly confident detection seen by few tiles', () => expect(acceptFaces([m(0.6, 3)], rule)).toHaveLength(0));
-  it('rejects a weak detection however many agree', () => expect(acceptFaces([m(0.45, 9)], rule)).toHaveLength(0));
-  it('uses the configured rule by default', () => {
-    const r = config.vision.face.accept;
-    expect(acceptFaces([m(r.strong, 1)])).toHaveLength(1);
-    expect(acceptFaces([m(r.strong - 0.01, 1)])).toHaveLength(0);
   });
 });
 
@@ -68,12 +30,6 @@ describe('face mask expansion', () => {
     const e = expandFace(box(920, 920, 80, 80), size);
     expect(e.x + e.w).toBeLessThanOrEqual(1000);
     expect(e.y + e.h).toBeLessThanOrEqual(1000);
-  });
-  it('plausibleFace rejects slivers', () => {
-    expect(plausibleFace(box(0, 0, 100, 120))).toBe(true);
-    expect(plausibleFace(box(0, 0, 400, 20))).toBe(false);
-    expect(plausibleFace(box(0, 0, 10, 100))).toBe(false);
-    expect(plausibleFace(box(0, 0, 0, 0))).toBe(false);
   });
 });
 
@@ -126,26 +82,6 @@ describe('barcode scan plan', () => {
   });
   it('can be limited to the full pass', () => {
     expect(barcodeScanPlan({ width: 800, height: 600 }, { fullPassOnly: true })).toHaveLength(1);
-  });
-});
-
-describe('face scan plan', () => {
-  it('searches the whole page then finer grids on larger pages', () => {
-    const big = faceScanPlan({ width: 2000, height: 1500 });
-    expect(big.map((s) => s.grid)).toEqual([null, { cols: 2, rows: 2 }, { cols: 3, rows: 3 }, { cols: 4, rows: 4 }]);
-    expect(faceScanPlan({ width: 400, height: 300 }).map((s) => s.grid)).toEqual([null]);
-  });
-  it('skips grids finer than the limit (long scanned PDFs)', () => {
-    const plan = faceScanPlan({ width: 2000, height: 1500 }, { maxGrid: 3 });
-    expect(plan.map((s) => s.grid)).toEqual([null, { cols: 2, rows: 2 }, { cols: 3, rows: 3 }]);
-  });
-  it('shrinks regions to at most the tile size and never enlarges them', () => {
-    for (const step of faceScanPlan({ width: 2000, height: 1500 })) {
-      for (const r of step.regions) {
-        expect(r.scale).toBeLessThanOrEqual(1);
-        expect(Math.max(r.w, r.h) * r.scale).toBeLessThanOrEqual(config.vision.face.tileMaxEdge + 0.001);
-      }
-    }
   });
 });
 
