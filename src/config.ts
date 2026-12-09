@@ -17,7 +17,7 @@ export const config = {
   },
 
   ocr: {
-    languages: ['eng'],
+    languages: ['eng'], // always on; Settings can add the ones in `optionalLanguages`
     // Preprocessing (spec A3: the long edge is reduced for OCR only; redaction stays at full resolution).
     downscaleAbove: 3000, // long edge in px: larger images are reduced for OCR...
     downscaleTo: 2500, // ...to about this
@@ -33,7 +33,78 @@ export const config = {
     pdfMaxImageRegions: 4, // more pictures than this: OCR the whole page instead of one region each
     disposeWhenHiddenMs: 30_000, // the OCR worker is released after the page has been hidden this long
     mergeIou: 0.5, // OCR words overlapping a text-layer word by more than this are dropped
+  // Spec B4: extra OCR languages, downloaded only when the visitor picks them. `bytes` is the size of the
+  // gzipped traineddata file we host (tests/unit/languages.test.ts checks these against the packages).
+  // `locales` are the browser language subtags that suggest the language (see core/ocr/languages.ts).
+  optionalLanguages: [
+    { code: 'hin', name: 'Hindi', native: 'हिन्दी', bytes: 1_389_692, locales: ['hi'] },
+    { code: 'tam', name: 'Tamil', native: 'தமிழ்', bytes: 1_446_167, locales: ['ta'] },
+    { code: 'tel', name: 'Telugu', native: 'తెలుగు', bytes: 1_735_518, locales: ['te'] },
+    { code: 'kan', name: 'Kannada', native: 'ಕನ್ನಡ', bytes: 1_914_250, locales: ['kn'] },
+    { code: 'mal', name: 'Malayalam', native: 'മലയാളം', bytes: 2_794_667, locales: ['ml'] },
+    { code: 'ben', name: 'Bengali', native: 'বাংলা', bytes: 1_373_429, locales: ['bn'] },
+    { code: 'mar', name: 'Marathi', native: 'मराठी', bytes: 1_966_154, locales: ['mr'] },
+    { code: 'guj', name: 'Gujarati', native: 'ગુજરાતી', bytes: 1_219_824, locales: ['gu'] },
+    { code: 'pan', name: 'Punjabi', native: 'ਪੰਜਾਬੀ', bytes: 1_396_216, locales: ['pa'] },
+    { code: 'ori', name: 'Odia', native: 'ଓଡ଼ିଆ', bytes: 1_058_704, locales: ['or'] },
+    { code: 'urd', name: 'Urdu', native: 'اردو', bytes: 1_023_740, locales: ['ur'] },
+  ] as const,
   },
+
+  // Vision-lite (spec B2, L1): QR codes and barcodes, faces, signatures.
+  vision: {
+    barcode: {
+      // zxing-cpp format names (the wasm reader) and the matching BarcodeDetector names (the native API).
+      zxingFormats: ['QRCode', 'MicroQRCode', 'RMQRCode', 'DataMatrix', 'PDF417', 'Aztec', 'Code128', 'Code39', 'Code93', 'ITF', 'Codabar', 'EAN13', 'EAN8', 'UPCA', 'UPCE'],
+      nativeFormats: ['qr_code', 'data_matrix', 'pdf417', 'aztec', 'code_128', 'code_39', 'code_93', 'itf', 'codabar', 'ean_13', 'ean_8', 'upc_a', 'upc_e'],
+      // The native API is used only when it reads all of these.
+      nativeRequired: ['qr_code', 'data_matrix', 'pdf417', 'aztec', 'code_128', 'code_39', 'ean_13', 'ean_8', 'upc_a', 'upc_e'],
+      paddingRatio: 0.08, // the mask is the code's corner points grown by this much of its longer side (quiet zone)
+      fullMaxLongEdge: 2600, // the full-image pass reads at most this many pixels on the long edge
+      tiles: { cols: 2, rows: 2, overlap: 0.25 }, // second pass when the full image finds nothing
+      upscale: 2, // third pass: the page enlarged by this much (tiles of it when the whole is too big)
+      maxUpscaledLongEdge: 3600,
+      maxSymbols: 8,
+    },
+    face: {
+      minConfidence: 0.4, // low on purpose: small faded ID photos score low; tiles keep false alarms rare
+      // A merged detection is a face when its best score reaches `strong`, or reaches `weak` and at least
+      // `weakVotes` overlapping detections (tiles, scales) agree. Measured on the synthetic fixtures: real
+      // faces score 0.86 to 0.93, false alarms (a fold of cloth, blank card) 0.44 to 0.65 with 1 to 3 votes.
+      accept: { strong: 0.7, weak: 0.55, weakVotes: 5 },
+      nmsOverlap: 0.3, // detections overlapping more than this (intersection over union) are one face
+      // Overlapping tile grids on top of the full image (BlazeFace short-range sees faces that fill >~15% of its
+      // 128 px input, so a small photo needs a tile that is only a few times bigger than it).
+      grids: [
+        { minLongEdge: 500, cols: 2, rows: 2 },
+        { minLongEdge: 500, cols: 3, rows: 3 },
+        { minLongEdge: 1000, cols: 4, rows: 4 },
+      ],
+      pdfMaxGrid: 3, // scanned PDF pages skip grids finer than this (a long document stays quick)
+      tileOverlap: 0.25,
+      tileMaxEdge: 640, // a tile is shrunk to at most this many pixels before detection
+      // The mask is the face box grown by these shares of its size: sideways (each side), up (hair), down (chin).
+      expand: { side: 0.125, up: 0.4, down: 0.15 },
+      minAspect: 0.5, // width/height of a plausible face box
+      maxAspect: 1.6,
+      // Photo frame search (vision/frame.ts): how far from the face mask, as a multiple of its size, a border may be.
+      frame: { grow: { left: 1.3, right: 1.3, up: 0.8, down: 2 }, maxArea: 14, edgeStrength: 28, edgeShare: 0.6 },
+      modelPath: '/vision/blaze_face_short_range.tflite',
+      wasmLoaderPath: '/vision/vision_wasm_internal.js',
+      wasmBinaryPath: '/vision/vision_wasm_internal.wasm',
+    },
+    signature: {
+      maxHeightFactor: 3, // search up to this many label heights above or beside the label...
+      maxWidthFactor: 4, // ...and this many label widths to its right
+      workLongEdge: 1600, // the page is reduced to this for the ink search
+      minInkShare: 0.012, // share of the region that must be ink for it to count as a signature
+      minInkPixels: 60,
+    },
+    // Aadhaar cards print the name and address twice (regional script above/next to English). The regional
+    // lines are found by their ink when OCR is English-only (vision/layout.ts).
+    layout: { maxNameLines: 3, minInkRowShare: 0.015 },
+  },
+
   // ISO region used by phone detection when the browser locale gives none.
   defaultRegion: 'IN',
 
@@ -62,7 +133,7 @@ export const config = {
 
   // Detection layers (spec B2). Only the defaults live here; nothing is implemented in Phase 0.
   layers: {
-    vision: true, // L1: QR/barcode + faces
+    vision: true, // L1: QR/barcode + faces (each also has its own switch in Settings)
     ner: 'auto' as AutoSetting, // L2: on when the device is capable
     nerMinDeviceMemoryGB: 4,
     geminiNano: 'auto' as AutoSetting, // L3a: used when Chrome reports it ready
@@ -128,7 +199,7 @@ export const config = {
     { id: 'dob', label: 'Date of birth', defaultOn: true },
     { id: 'name', label: 'Names', defaultOn: true },
     { id: 'address', label: 'Addresses', defaultOn: true },
-    { id: 'qr', label: 'QR codes and barcodes', defaultOn: true },
+    { id: 'qr', label: 'QR codes & barcodes', defaultOn: true },
     { id: 'face', label: 'Face photos', defaultOn: true },
 
     { id: 'nationality', label: 'Nationality or country', defaultOn: false },

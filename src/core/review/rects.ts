@@ -17,8 +17,11 @@ export function pageRects(items: readonly ReviewItem[], words: Word[], style: Pi
   const out: ItemRect[] = [];
   for (const item of items) {
     const manual = isManual(item);
+    // Hand-drawn boxes and detected pictures (QR codes, faces) are used as they are: the detector already
+    // grew them, and a padding that scales with the box would swallow a large photo's surroundings.
+    const exact = manual || item.finding.source === 'vision';
     for (const box of findingBoxes(item.finding, words)) {
-      const rect = manual ? exactRect(box, size) : padBox(box, style, size);
+      const rect = exact ? exactRect(box, size) : padBox(box, style, size);
       if (rect.w > 0 && rect.h > 0) out.push({ itemId: item.id, rect, manual, enabled: item.enabled });
     }
   }

@@ -18,3 +18,4 @@ test-samples/
 # Self-hosted OCR/PDF assets, copied from node_modules by scripts/copy-assets.mjs
 public/ocr/
 public/pdfjs/
+public/vision/

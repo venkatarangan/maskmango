@@ -37,6 +37,28 @@ describe('settings overrides', () => {
     expect(loadSettings(store)).toEqual(s);
   });
 
+  it('remembers the chosen document languages, in settings order, and nothing for English only', () => {
+    const store = memoryStorage();
+    const s = defaultSettings();
+    expect(s.languages).toEqual([]);
+    s.languages = ['tam', 'hin'];
+    saveSettings(s, store);
+    expect(JSON.parse(store.data[STORAGE_KEY])).toEqual({ languages: ['tam', 'hin'] });
+    expect(loadSettings(store).languages).toEqual(['hin', 'tam']);
+    saveSettings({ ...s, languages: [] }, store);
+    expect(store.data[STORAGE_KEY]).toBeUndefined();
+  });
+
+  it('ignores unknown languages in storage', () => {
+    expect(sanitizeOverrides({ languages: ['hin', 'xx', 3] })).toEqual({ languages: ['hin'] });
+    expect(sanitizeOverrides({ languages: 'hin' })).toEqual({});
+  });
+
+  it('has QR codes and faces on and signatures off by default', () => {
+    const c = defaultSettings().categories;
+    expect([c.qr, c.face, c.signature]).toEqual([true, true, false]);
+  });
+
   it('removes the stored entry when everything is back to default', () => {
     const store = memoryStorage({ [STORAGE_KEY]: '{"noise":"high"}' });
     saveSettings(defaultSettings(), store);

@@ -4,6 +4,7 @@
 import { config, type CategoryId, type DpiMode, type NoiseLevel } from '../config';
 import { releaseCanvas } from './canvas';
 import { detect, localeRegion } from './detect';
+import type { AnyCanvas } from './canvas';
 import type { Finding, Word } from './detect/types';
 import { ENCODABLE } from './export/image';
 import { maskedFileName } from './export/filename';
@@ -20,6 +21,8 @@ export interface ProcessSettings {
   noise: NoiseLevel;
   paddingRatio: number;
   dpiMode: DpiMode;
+  /** Extra OCR languages besides English. */
+  languages?: string[];
 }
 
 export type Stage = 'opening' | 'reading' | 'finding' | 'masking' | 'saving';
@@ -59,8 +62,31 @@ function styleOf(settings: ProcessSettings): RedactStyle {
   return { fill: settings.fill, noise: settings.noise, paddingRatio: settings.paddingRatio, minPaddingPx: config.redaction.minPaddingPx };
 }
 
-function detectPage(words: Word[], settings: ProcessSettings): Finding[] {
-  return detect(words, { enabled: settings.categories, region: localeRegion() }).findings;
+interface PageContext {
+  canvas: AnyCanvas;
+  words: Word[];
+  settings: ProcessSettings;
+  signal?: AbortSignal;
+  /** Digital PDF pages without pictures cannot hold a face photo: skip that search. */
+  mayHaveFaces?: boolean;
+  /** Long documents: quicker vision passes. */
+  quick?: boolean;
+}
+
+/** Text detectors, then the vision ones (QR/barcodes, faces, signatures, bilingual card lines). */
+async function detectPage(ctx: PageContext, notes: Set<string>): Promise<Finding[]> {
+  const { settings, words } = ctx;
+  const { findings, docTypes } = detect(words, { enabled: settings.categories, region: localeRegion() });
+  const on = (c: string) => settings.categories[c as CategoryId] === true;
+  // Faces need WebAssembly SIMD; where it is missing the option is hidden in Settings and nothing is searched.
+  const { probeVision } = await import('./capabilities');
+  const wantFace = on('face') && ctx.mayHaveFaces !== false && (await probeVision()).face === 'ready';
+  const enabled = (c: string) => (c === 'face' ? wantFace : on(c));
+  const { detectVision } = await import('./detect/vision');
+  const vision = await detectVision({ page: ctx.canvas, words, findings, docTypes, enabled, signal: ctx.signal, quick: ctx.quick });
+  if (vision.problems.includes('qr')) notes.add('QR codes and barcodes could not be searched for in this browser, so check them yourself.');
+  if (vision.problems.includes('face')) notes.add('Face photos could not be searched for (the face model did not load), so check them yourself.');
+  return [...findings, ...vision.findings]; // box findings are never merged with word findings
 }
 
 export async function processFile(file: File, kind: 'image' | 'pdf', mime: string, opts: ProcessOptions): Promise<ProcessResult> {
@@ -78,12 +104,16 @@ async function processImage(file: File, mime: string, opts: ProcessOptions): Pro
   try {
     checkAbort(signal);
     onProgress?.({ stage: 'reading', page: 1, pages: 1, fraction: 0 });
-    const { recognize } = await import('./ocr');
+    const { recognize, setOcrLanguages } = await import('./ocr');
+    await setOcrLanguages(settings.languages ?? []);
     const words = wordsFromOcr(await recognize(canvas, (fraction) => onProgress?.({ stage: 'reading', page: 1, pages: 1, fraction })));
     checkAbort(signal);
 
     onProgress?.({ stage: 'finding', page: 1, pages: 1 });
-    const findings = detectPage(words, settings);
+    const problems = new Set<string>();
+    const findings = await detectPage({ canvas, words, settings, signal }, problems);
+    notes.push(...problems);
+    checkAbort(signal);
 
     onProgress?.({ stage: 'masking', page: 1, pages: 1 });
     source = await new PageKeeper().keep(canvas);
@@ -107,6 +137,7 @@ async function processPdf(file: File, opts: ProcessOptions): Promise<ProcessResu
   const keeper = new PageKeeper();
   const notes: string[] = [];
   let usedOcr = false;
+  const problems = new Set<string>();
   try {
     const n = doc.numPages;
     for (let i = 1; i <= n; i++) {
@@ -128,19 +159,22 @@ async function processPdf(file: File, opts: ProcessOptions): Promise<ProcessResu
         let words: Word[];
         if (wholePage || regions.length > config.ocr.pdfMaxImageRegions) {
           usedOcr = true;
-          const { recognize } = await import('./ocr');
+          const { recognize, setOcrLanguages } = await import('./ocr');
+          await setOcrLanguages(settings.languages ?? []);
           const ocr = await recognize(canvas, ocrProgress);
           words = groupIntoLines([...layerWords, ...dropDuplicateOcr(layerWords, ocr)]);
         } else if (regions.length) {
           usedOcr = true;
-          const { recognizeRegions } = await import('./ocr');
+          const { recognizeRegions, setOcrLanguages } = await import('./ocr');
+          await setOcrLanguages(settings.languages ?? []);
           const ocr = await recognizeRegions(canvas, regions, ocrProgress);
           words = groupIntoLines([...layerWords, ...dropDuplicateOcr(layerWords, ocr)]);
         } else words = groupIntoLines(layerWords);
         checkAbort(signal);
 
         onProgress?.({ stage: 'finding', page: i, pages: n });
-        const findings = detectPage(words, settings);
+        const findings = await detectPage({ canvas, words, settings, signal, mayHaveFaces: scanned || info.images.count > 0, quick: n > 3 }, problems);
+        checkAbort(signal);
 
         onProgress?.({ stage: 'masking', page: i, pages: n });
         pages.push({ words, findings, source: await keeper.keep(canvas), widthPt: info.widthPt, heightPt: info.heightPt });
@@ -149,6 +183,7 @@ async function processPdf(file: File, opts: ProcessOptions): Promise<ProcessResu
         page.cleanup();
       }
     }
+    notes.push(...problems);
     const outputName = maskedFileName(file.name, 'application/pdf');
     const review = new ReviewDocument({ kind: 'pdf', mime: 'application/pdf', inputName: file.name, outputName, style: styleOf(settings), pages });
     return { kind: 'pdf', inputName: file.name, outputName, doc: review, usedOcr, notes };

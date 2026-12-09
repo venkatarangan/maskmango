@@ -186,3 +186,29 @@ export async function inspectPdf(bytes: Buffer) {
   await doc.loadingTask.destroy();
   return { pages, textItems, text, info, hasXmp: !!meta.metadata, attachments: attachments ? Object.keys(attachments).length : 0, annotations };
 }
+
+/**
+ * Barcodes and QR codes that a stranger could still read from an image file: the file is decoded in the
+ * browser and read with zxing-wasm here in Node (an independent reader, not the app's own code path).
+ * Only how many there are is returned; what they say is not looked at.
+ */
+export async function countCodes(page: Page, image: { bytes: Buffer; mime: string }): Promise<number> {
+  const raw = await page.evaluate(async ({ b64, mime }) => {
+    const bin = atob(b64);
+    const arr = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+    const bmp = await createImageBitmap(new Blob([arr], { type: mime }));
+    const c = new OffscreenCanvas(bmp.width, bmp.height);
+    const ctx = c.getContext('2d')!;
+    ctx.drawImage(bmp, 0, 0);
+    const d = ctx.getImageData(0, 0, bmp.width, bmp.height);
+    let s = '';
+    const bytes = new Uint8Array(d.data.buffer);
+    for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    return { w: d.width, h: d.height, b64: btoa(s) };
+  }, { b64: image.bytes.toString('base64'), mime: image.mime });
+  const { readBarcodes } = await import('zxing-wasm/reader');
+  const data = new Uint8ClampedArray(Buffer.from(raw.b64, 'base64'));
+  const results = await readBarcodes({ data, width: raw.w, height: raw.h, colorSpace: 'srgb' } as ImageData, { tryHarder: true, tryInvert: true, tryRotate: true, maxNumberOfSymbols: 8 });
+  return results.length;
+}

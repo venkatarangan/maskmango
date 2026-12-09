@@ -1,10 +1,26 @@
 <script lang="ts">
+  import { onMount } from 'svelte';
   import { config, type DpiMode } from '../config';
+  import { probeVision, type VisionCapabilities } from '../core/capabilities';
+  import { languageBytes, optionalLanguages } from '../core/ocr/languages';
+  import { formatBytes } from './format';
   import { persist, resetSettings, settings } from './settings.svelte';
   import { ui } from './ui.svelte';
   import Icon from './Icon.svelte';
 
   let dialog: HTMLDialogElement;
+  let vision = $state<VisionCapabilities | null>(null);
+  onMount(() => void probeVision().then((v) => (vision = v)));
+
+  /** What the QR / face rows say about how the feature runs here (spec B3). Null = nothing to show. */
+  function note(id: string): string | null {
+    if (!vision) return null;
+    if (id === 'qr') return vision.qr === 'builtin' ? 'Built-in' : vision.qr === 'downloaded' ? 'Downloaded' : 'Not available';
+    if (id === 'face') return vision.face === 'ready' ? 'Ready' : null;
+    return null;
+  }
+  const hidden = (id: string) => id === 'face' && vision?.face === 'unsupported';
+  const picked = $derived(languageBytes(settings.languages));
 
   $effect(() => {
     if (ui.settingsOpen && !dialog.open) dialog.showModal();
@@ -42,7 +58,12 @@
       <fieldset>
         <h3>What to hide</h3>
         {#each defaultOn as c (c.id)}
-          <label class="row"><span>{c.label}</span><input type="checkbox" bind:checked={settings.categories[c.id]} /></label>
+          {#if !hidden(c.id)}
+            <label class="row">
+              <span>{c.label}{#if note(c.id)} <small class="engine" data-testid="engine-{c.id}">{note(c.id)}</small>{/if}</span>
+              <input type="checkbox" bind:checked={settings.categories[c.id]} />
+            </label>
+          {/if}
         {/each}
       </fieldset>
 
@@ -51,6 +72,24 @@
         {#each optional as c (c.id)}
           <label class="row"><span>{c.label}</span><input type="checkbox" bind:checked={settings.categories[c.id]} /></label>
         {/each}
+      </fieldset>
+
+      <fieldset data-testid="languages">
+        <h3>Document languages</h3>
+        <label class="row"><span>English <small class="engine">Always on</small></span><input type="checkbox" checked disabled /></label>
+        {#each optionalLanguages as l (l.code)}
+          <label class="row">
+            <span lang={l.code === 'urd' ? 'ur' : undefined}>{l.name} <small class="engine">{l.native} · {formatBytes(l.bytes)}</small></span>
+            <input type="checkbox" value={l.code} bind:group={settings.languages} data-testid="lang-{l.code}" />
+          </label>
+        {/each}
+        <p class="note">
+          {#if settings.languages.length}
+            Downloads {formatBytes(picked)} the first time you hide something in a document, then works offline.
+          {:else}
+            Each language is a one-time download, used only when you pick it. Your files are still never uploaded.
+          {/if}
+        </p>
       </fieldset>
 
       <fieldset>

@@ -9,7 +9,7 @@ import type { BBox, Finding } from '../detect/types';
 import { CancelledError } from '../load/errors';
 import { wordsFromOcr } from '../load/geometry';
 import type { ReviewDocument } from '../review/document';
-import { analysePage, type Rect } from './analyse';
+import { analysePage, maxOverlap, type Rect } from './analyse';
 
 export interface VerifyCheck {
   ok: boolean;
@@ -116,6 +116,30 @@ async function crop(page: AnyCanvas, bbox: BBox): Promise<Blob> {
   return blob;
 }
 
+/** QR/barcodes and faces readable in an output page. Failures to load a reader are not leaks: they are skipped. */
+async function visionLeaks(page: AnyCanvas, categories: Record<CategoryId, boolean>, masked: Rect[], showing: Rect[], signal?: AbortSignal): Promise<{ category: CategoryId; bbox: BBox }[]> {
+  const out: { category: CategoryId; bbox: BBox }[] = [];
+  const keep = (b: BBox) => maxOverlap(b, showing) < 0.5 && maxOverlap(b, masked) < 0.6;
+  if (categories.qr) {
+    try {
+      const { detectBarcodes } = await import('../detect/vision/barcode');
+      for (const bbox of (await detectBarcodes(page, { signal })).boxes) if (keep(bbox)) out.push({ category: 'qr', bbox });
+    } catch (err) {
+      console.warn('Double-check could not search for QR codes', err instanceof Error ? err.message : ''); // not a leak: nothing to report
+    }
+  }
+  abortIf(signal);
+  if (categories.face) {
+    try {
+      const { findFaceBoxes, faceMask } = await import('../detect/vision/faces');
+      for (const f of await findFaceBoxes(page, { signal })) if (keep(f.box)) out.push({ category: 'face', bbox: faceMask(page, f.box) });
+    } catch (err) {
+      console.warn('Double-check could not search for faces', err instanceof Error ? err.message : ''); // not a leak: nothing to report
+    }
+  }
+  return out;
+}
+
 export async function doubleCheck(doc: ReviewDocument, options: VerifyOptions): Promise<VerifyReport> {
   const { signal, onProgress } = options;
   const pages = doc.pageCount;
@@ -146,6 +170,11 @@ export async function doubleCheck(doc: ReviewDocument, options: VerifyOptions): 
       const masked: Rect[] = rects[p].filter((r) => r.enabled).map((r) => r.rect);
       const showing: Rect[] = rects[p].filter((r) => !r.enabled).map((r) => r.rect);
       const { residuals: found } = analysePage({ words, masked, shown: showing }, { categories: options.categories, region });
+      // QR codes, barcodes and faces the output still shows (a different kind of leak: no text involved).
+      // One that sits on something the person chose to show is not reported.
+      for (const v of await visionLeaks(canvases[p], options.categories, masked, showing, signal)) {
+        residuals.push({ id: id++, page: p, category: v.category, boxes: [v.bbox], thumb: await crop(canvases[p], v.bbox) });
+      }
       for (const r of found) residuals.push({ id: id++, page: p, category: r.category, boxes: r.boxes, thumb: await crop(canvases[p], r.bbox) });
     }
     return { version, residuals, checks, shown, pages };

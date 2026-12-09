@@ -1,6 +1,7 @@
 // Visitor overrides of the defaults in config.ts. Only the differences are stored (localStorage),
 // so a changed default reaches everyone who has not touched that setting. Files are never stored.
 import { config, type CategoryId, type DpiMode, type NoiseLevel } from '../config';
+import { sanitizeLanguages } from '../core/ocr/languages';
 
 export const STORAGE_KEY = 'maskmango.settings.v1';
 
@@ -11,6 +12,8 @@ export interface Settings {
   paddingRatio: number;
   dpiMode: DpiMode;
   autoVerify: boolean;
+  /** Extra document languages besides English (Hindi 'hin', Tamil 'tam'...). */
+  languages: string[];
 }
 export type Overrides = Partial<Omit<Settings, 'categories'>> & { categories?: Partial<Record<CategoryId, boolean>> };
 
@@ -28,6 +31,7 @@ export function defaultSettings(): Settings {
     paddingRatio: config.redaction.paddingRatio,
     dpiMode: config.output.pdf.dpiMode,
     autoVerify: config.verify.auto,
+    languages: [],
   };
 }
 
@@ -49,6 +53,7 @@ export function sanitizeOverrides(raw: unknown): Overrides {
   if (typeof r.paddingRatio === 'number' && r.paddingRatio >= 0 && r.paddingRatio <= 0.5) out.paddingRatio = r.paddingRatio;
   if (DPI.includes(r.dpiMode as DpiMode)) out.dpiMode = r.dpiMode as DpiMode;
   if (typeof r.autoVerify === 'boolean') out.autoVerify = r.autoVerify;
+  if (Array.isArray(r.languages)) out.languages = sanitizeLanguages(r.languages);
   return out;
 }
 
@@ -63,6 +68,7 @@ export function diffFromDefaults(settings: Settings): Overrides {
   for (const key of ['fill', 'noise', 'paddingRatio', 'dpiMode', 'autoVerify'] as const) {
     if (settings[key] !== base[key]) out[key] = settings[key];
   }
+  if (settings.languages.join() !== base.languages.join()) out.languages = [...settings.languages];
   const categories = Object.fromEntries(
     (Object.keys(base.categories) as CategoryId[]).filter((id) => settings.categories[id] !== base.categories[id]).map((id) => [id, settings.categories[id]]),
   );

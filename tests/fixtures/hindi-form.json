@@ -1,0 +1,138 @@
+{
+  "file": "hindi-form.png",
+  "kind": "image",
+  "mime": "image/png",
+  "width": 2000,
+  "height": 1200,
+  "note": "Synthetic specimen. Boxes are in image pixels. \"pii\" regions must end up masked; \"keep\" regions must stay readable. QR payloads are fake (\"SPECIMEN-...\").",
+  "pii": [
+    {
+      "category": "name",
+      "text": "टेस्ट पर्सन",
+      "bbox": {
+        "x": 214,
+        "y": 262,
+        "w": 234,
+        "h": 85
+      }
+    },
+    {
+      "category": "name",
+      "text": "टेस्ट पेरेंट",
+      "bbox": {
+        "x": 432,
+        "y": 402,
+        "w": 212,
+        "h": 85
+      }
+    },
+    {
+      "category": "dob",
+      "text": "०१/०१/१९९०",
+      "bbox": {
+        "x": 366,
+        "y": 542,
+        "w": 348,
+        "h": 85
+      }
+    },
+    {
+      "category": "phone",
+      "text": "९८७६५ ४३२१०",
+      "bbox": {
+        "x": 434,
+        "y": 682,
+        "w": 378,
+        "h": 85
+      }
+    },
+    {
+      "category": "address",
+      "text": "४२ स्पेसिमेन लेन, सैंपल नगर,",
+      "bbox": {
+        "x": 212,
+        "y": 822,
+        "w": 704,
+        "h": 85
+      }
+    },
+    {
+      "category": "address",
+      "text": "टेस्टविल, कर्नाटक - ५६०००१",
+      "bbox": {
+        "x": 220,
+        "y": 942,
+        "w": 702,
+        "h": 85
+      }
+    }
+  ],
+  "keep": [
+    {
+      "label": "title",
+      "bbox": {
+        "x": 80,
+        "y": 60,
+        "w": 854,
+        "h": 104
+      }
+    },
+    {
+      "label": "label-name",
+      "bbox": {
+        "x": 80,
+        "y": 260,
+        "w": 116,
+        "h": 88
+      }
+    },
+    {
+      "label": "label-father",
+      "bbox": {
+        "x": 80,
+        "y": 400,
+        "w": 334,
+        "h": 88
+      }
+    },
+    {
+      "label": "label-dob",
+      "bbox": {
+        "x": 80,
+        "y": 540,
+        "w": 268,
+        "h": 88
+      }
+    },
+    {
+      "label": "label-mobile",
+      "bbox": {
+        "x": 80,
+        "y": 680,
+        "w": 336,
+        "h": 88
+      }
+    },
+    {
+      "label": "label-address",
+      "bbox": {
+        "x": 80,
+        "y": 820,
+        "w": 114,
+        "h": 88
+      }
+    },
+    {
+      "label": "footer",
+      "bbox": {
+        "x": 80,
+        "y": 1100,
+        "w": 713,
+        "h": 58
+      }
+    }
+  ],
+  "numbers": {
+    "aadhaar": "234567890124"
+  }
+}

@@ -1,10 +1,12 @@
 // Label dictionary: the words that sit next to a value on a form or ID card. English plus the Hindi
 // labels that appear on bilingual Indian cards (the text layer of a PDF carries them even when OCR is
-// English-only; Phase 3 adds more scripts). Data only: the proximity engine is in engine.ts.
+// English-only), and the other ten Indian languages from regional.ts (native-speaker review welcome).
+// Data only: the proximity engine is in engine.ts.
 import type { CategoryId } from '../../../config';
+import { regionalLabelDefs } from './regional';
 
 /** Number-bearing labels that make a nearby number acceptable to a rule (e.g. "A/c No" -> bank account). */
-export type HintKind = 'aadhaar' | 'pan' | 'passport' | 'ssn' | 'dl' | 'voter' | 'gstin' | 'ifsc' | 'account' | 'card' | 'phone' | 'dob';
+export type HintKind = 'aadhaar' | 'pan' | 'passport' | 'ssn' | 'dl' | 'voter' | 'gstin' | 'ifsc' | 'account' | 'card' | 'phone' | 'dob' | 'signature';
 
 export interface LabelDef {
   id: string;
@@ -26,7 +28,7 @@ export interface LabelDef {
 
 const AP = "['’`]?";
 
-export const labelDefs: LabelDef[] = [
+const baseLabelDefs: LabelDef[] = [
   // ---- names ----
   {
     id: 'name-relation',
@@ -97,3 +99,18 @@ export const labelDefs: LabelDef[] = [
     patterns: ['date\\s+of\\s+(?:issue|expiry)', 'issue\\s+date', 'expiry\\s+date', 'expires?(?:\\s+on)?', 'valid\\s+(?:until|upto|up\\s+to|till|thru)', 'issued\\s+on'],
   },
 ];
+
+/**
+ * Signature labels (English). Only used to find where to look for handwriting when the optional Signature
+ * category is on; the label itself is never masked.
+ */
+const signatureDefs: LabelDef[] = [
+  {
+    id: 'h-signature',
+    kind: 'hint',
+    hint: 'signature',
+    patterns: ["(?:holder|applicant|customer|candidate|employee|authori[sz]ed\\s+signatory)(?:['’`]?s)?\\s+signature", 'signature(?:\\s+of\\s+(?:the\\s+)?[a-z]+)?', 'signed(?:\\s+by)?', 'sign(?:ature)?\\.?', 'sig\\.', 'authori[sz]ed\\s+signator(?:y|ies)'],
+  },
+];
+
+export const labelDefs: LabelDef[] = [...baseLabelDefs, ...regionalLabelDefs(), ...signatureDefs];

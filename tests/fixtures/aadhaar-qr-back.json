@@ -1,0 +1,140 @@
+{
+  "file": "aadhaar-qr-back.png",
+  "kind": "image",
+  "mime": "image/png",
+  "width": 2000,
+  "height": 1260,
+  "note": "Synthetic specimen. Boxes are in image pixels. \"pii\" regions must end up masked; \"keep\" regions must stay readable. QR payloads are fake (\"SPECIMEN-...\").",
+  "pii": [
+    {
+      "category": "address-regional",
+      "text": "द्वारा: टेस्ट पेरेंट,",
+      "bbox": {
+        "x": 80,
+        "y": 302,
+        "w": 288,
+        "h": 65
+      }
+    },
+    {
+      "category": "address-regional",
+      "text": "४२ स्पेसिमेन लेन, सैंपल नगर,",
+      "bbox": {
+        "x": 80,
+        "y": 390,
+        "w": 546,
+        "h": 65
+      }
+    },
+    {
+      "category": "address-regional",
+      "text": "टेस्टविल, कर्नाटक - ५६०००१",
+      "bbox": {
+        "x": 80,
+        "y": 478,
+        "w": 540,
+        "h": 65
+      }
+    },
+    {
+      "category": "address",
+      "text": "S/O: Test Parent,",
+      "bbox": {
+        "x": 1040,
+        "y": 300,
+        "w": 395,
+        "h": 65
+      }
+    },
+    {
+      "category": "address",
+      "text": "42 Specimen Lane, Sample Nagar,",
+      "bbox": {
+        "x": 1040,
+        "y": 388,
+        "w": 807,
+        "h": 65
+      }
+    },
+    {
+      "category": "address",
+      "text": "Testville, Karnataka - 560001",
+      "bbox": {
+        "x": 1040,
+        "y": 476,
+        "w": 671,
+        "h": 65
+      }
+    },
+    {
+      "category": "qr",
+      "text": "",
+      "bbox": {
+        "x": 80,
+        "y": 660,
+        "w": 400,
+        "h": 400
+      }
+    },
+    {
+      "category": "aadhaar",
+      "text": "2345 6789 0124",
+      "bbox": {
+        "x": 840,
+        "y": 880,
+        "w": 837,
+        "h": 135
+      }
+    }
+  ],
+  "keep": [
+    {
+      "label": "header-hi",
+      "bbox": {
+        "x": 60,
+        "y": 30,
+        "w": 692,
+        "h": 68
+      }
+    },
+    {
+      "label": "header",
+      "bbox": {
+        "x": 983,
+        "y": 33,
+        "w": 957,
+        "h": 62
+      }
+    },
+    {
+      "label": "address-label-hi",
+      "bbox": {
+        "x": 80,
+        "y": 220,
+        "w": 90,
+        "h": 68
+      }
+    },
+    {
+      "label": "address-label",
+      "bbox": {
+        "x": 1040,
+        "y": 220,
+        "w": 205,
+        "h": 60
+      }
+    },
+    {
+      "label": "footer-text",
+      "bbox": {
+        "x": 840,
+        "y": 1060,
+        "w": 831,
+        "h": 50
+      }
+    }
+  ],
+  "numbers": {
+    "aadhaar": "234567890124"
+  }
+}

@@ -1,0 +1,61 @@
+{
+  "file": "signature-form.png",
+  "kind": "image",
+  "mime": "image/png",
+  "width": 1800,
+  "height": 960,
+  "note": "Synthetic specimen. Boxes are in image pixels. \"pii\" regions must end up masked; \"keep\" regions must stay readable. QR payloads are fake (\"SPECIMEN-...\").",
+  "pii": [
+    {
+      "category": "signature",
+      "text": "",
+      "bbox": {
+        "x": 460,
+        "y": 430,
+        "w": 660,
+        "h": 250
+      }
+    }
+  ],
+  "keep": [
+    {
+      "label": "title",
+      "bbox": {
+        "x": 80,
+        "y": 60,
+        "w": 1352,
+        "h": 76
+      }
+    },
+    {
+      "label": "body",
+      "bbox": {
+        "x": 80,
+        "y": 220,
+        "w": 986,
+        "h": 60
+      }
+    },
+    {
+      "label": "label",
+      "bbox": {
+        "x": 80,
+        "y": 524,
+        "w": 274,
+        "h": 66
+      }
+    },
+    {
+      "label": "footer",
+      "bbox": {
+        "x": 80,
+        "y": 840,
+        "w": 714,
+        "h": 50
+      }
+    }
+  ],
+  "numbers": {
+    "aadhaar": "234567890124"
+  }
+}

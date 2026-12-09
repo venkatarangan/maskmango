@@ -6,6 +6,7 @@ import { buildLabelIndex, labelFindings } from './labels/engine';
 import { findMrz, rules, type RuleContext } from './rules';
 import { templateFindings, type DocType } from './templates';
 import { mergeFindings } from './merge';
+import { normaliseText } from './normalise';
 
 export type { Finding, Word, BBox } from './types';
 export { findingBoxes } from './boxes';
@@ -32,7 +33,16 @@ export function localeRegion(language?: string): string {
 
 const defaultEnabled = (): Record<string, boolean> => Object.fromEntries(config.categories.map((c) => [c.id, c.defaultOn]));
 
-export function detect(words: Word[], options: DetectOptions = {}): DetectResult {
+/** The words as the rules read them: NFC, no joiners, ASCII digits (Indic and Arabic-Indic digits become 0-9). Boxes and ids stay. */
+export function normaliseWords(words: Word[]): Word[] {
+  return words.map((w) => {
+    const text = normaliseText(w.text);
+    return text === w.text ? w : { ...w, text };
+  });
+}
+
+export function detect(rawWords: Word[], options: DetectOptions = {}): DetectResult {
+  const words = normaliseWords(rawWords);
   const on = { ...defaultEnabled(), ...options.enabled } as Record<string, boolean>;
   const enabled = (c: string) => on[c] === true;
   const region = options.region ?? localeRegion();

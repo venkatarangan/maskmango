@@ -1,0 +1,129 @@
+{
+  "file": "aadhaar-qr-front.png",
+  "kind": "image",
+  "mime": "image/png",
+  "width": 2000,
+  "height": 1260,
+  "note": "Synthetic specimen. Boxes are in image pixels. \"pii\" regions must end up masked; \"keep\" regions must stay readable. QR payloads are fake (\"SPECIMEN-...\").",
+  "pii": [
+    {
+      "category": "face",
+      "text": "",
+      "bbox": {
+        "x": 80,
+        "y": 220,
+        "w": 460,
+        "h": 580
+      }
+    },
+    {
+      "category": "name",
+      "text": "टेस्ट पर्सन",
+      "bbox": {
+        "x": 620,
+        "y": 226,
+        "w": 268,
+        "h": 90
+      }
+    },
+    {
+      "category": "name",
+      "text": "Test Person",
+      "bbox": {
+        "x": 620,
+        "y": 336,
+        "w": 429,
+        "h": 95
+      }
+    },
+    {
+      "category": "dob",
+      "text": "01/01/1990",
+      "bbox": {
+        "x": 1027,
+        "y": 478,
+        "w": 288,
+        "h": 70
+      }
+    },
+    {
+      "category": "qr",
+      "text": "",
+      "bbox": {
+        "x": 1480,
+        "y": 220,
+        "w": 400,
+        "h": 400
+      }
+    },
+    {
+      "category": "aadhaar",
+      "text": "2345 6789 0124",
+      "bbox": {
+        "x": 620,
+        "y": 940,
+        "w": 837,
+        "h": 135
+      }
+    }
+  ],
+  "keep": [
+    {
+      "label": "header-hi",
+      "bbox": {
+        "x": 60,
+        "y": 30,
+        "w": 266,
+        "h": 68
+      }
+    },
+    {
+      "label": "header",
+      "bbox": {
+        "x": 1434,
+        "y": 33,
+        "w": 506,
+        "h": 62
+      }
+    },
+    {
+      "label": "dob-label-hi",
+      "bbox": {
+        "x": 620,
+        "y": 476,
+        "w": 204,
+        "h": 72
+      }
+    },
+    {
+      "label": "dob-label",
+      "bbox": {
+        "x": 876,
+        "y": 476,
+        "w": 137,
+        "h": 72
+      }
+    },
+    {
+      "label": "gender",
+      "bbox": {
+        "x": 620,
+        "y": 580,
+        "w": 271,
+        "h": 72
+      }
+    },
+    {
+      "label": "footer-text",
+      "bbox": {
+        "x": 80,
+        "y": 1120,
+        "w": 917,
+        "h": 50
+      }
+    }
+  ],
+  "numbers": {
+    "aadhaar": "234567890124"
+  }
+}

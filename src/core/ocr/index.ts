@@ -8,6 +8,7 @@ import { canvasToBlob, context2d, createCanvas, releaseCanvas, type AnyCanvas } 
 import { CancelledError } from '../load/errors';
 import type { RawWord } from '../load/geometry';
 import { binariseRgba } from './binarise';
+import { languageFile, languageString, sanitizeLanguages } from './languages';
 
 const base = import.meta.env.BASE_URL.replace(/\/$/, '');
 export const OCR_PATHS = {
@@ -38,7 +39,7 @@ export async function warmOcrCache(): Promise<void> {
         await Promise.race([new Promise<void>((r) => navigator.serviceWorker.addEventListener('controllerchange', () => r(), { once: true })), wait(5_000)]);
       }
     }
-    const files = [`${OCR_PATHS.corePath}/${await coreFileName()}`, `${OCR_PATHS.langPath}/${config.ocr.languages[0]}.traineddata.gz`, OCR_PATHS.workerPath];
+    const files = [`${OCR_PATHS.corePath}/${await coreFileName()}`, `${OCR_PATHS.langPath}/${languageFile(config.ocr.languages[0])}`, OCR_PATHS.workerPath];
     await Promise.all(files.map((u) => fetch(u).then((r) => r.arrayBuffer())));
   } catch {
     /* offline or no service worker: OCR will fetch on first use */
@@ -46,11 +47,25 @@ export async function warmOcrCache(): Promise<void> {
 }
 
 let worker: Promise<TesseractWorker> | null = null;
+let extraLanguages: string[] = []; // chosen in Settings, besides English
 let busy = 0; // recognitions in flight
 let onProgress: ((fraction: number) => void) | null = null;
 
+/**
+ * Sets the extra document languages (Settings). English is always read. A change takes effect from the
+ * next file: the running worker is released so the next one loads the new set.
+ */
+export async function setOcrLanguages(codes: readonly string[]): Promise<void> {
+  const next = sanitizeLanguages(codes);
+  if (next.join() === extraLanguages.join()) return;
+  extraLanguages = next;
+  await disposeOcr();
+}
+
+export const ocrLanguages = (): string => languageString(extraLanguages);
+
 function makeWorker(logger: (m: { status: string; progress: number }) => void): Promise<TesseractWorker> {
-  return createWorker(config.ocr.languages.join('+'), OEM.LSTM_ONLY, {
+  return createWorker(ocrLanguages(), OEM.LSTM_ONLY, {
     ...OCR_PATHS,
     workerBlobURL: false, // start the worker straight from our own file, not from a blob: URL
     cacheMethod: 'none', // the service worker already caches the data; no copy in IndexedDB

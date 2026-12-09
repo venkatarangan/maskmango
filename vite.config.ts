@@ -72,16 +72,24 @@ export default defineConfig({
       },
       workbox: {
         // Precached: the app, the PDF worker and decoders, the OCR worker and English data. The three OCR
-        // cores (3.9 MB each, one per SIMD level) and the CJK CMaps are cached the first time they are
-        // needed instead (see runtimeCaching); the app fetches the right core when it is idle.
-        globPatterns: ['**/*.{js,mjs,css,html,wasm,png,svg,webmanifest}', 'ocr/lang/*.gz', 'pdfjs/standard_fonts/*'],
-        globIgnores: ['ocr/core/**', 'pdfjs/cmaps/**'],
+        // cores (3.9 MB each, one per SIMD level), the CJK CMaps, the Indian-language data files and the
+        // vision engines (QR reader, face runtime and model) are cached the first time they are needed
+        // instead (see runtimeCaching); the app fetches the right OCR core when it is idle.
+        globPatterns: ['**/*.{js,mjs,css,html,wasm,png,svg,webmanifest}', 'ocr/lang/eng.traineddata.gz', 'pdfjs/standard_fonts/*'],
+        globIgnores: ['ocr/core/**', 'pdfjs/cmaps/**', 'vision/**'],
         maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
         runtimeCaching: [
           {
             urlPattern: ({ url }) => url.pathname.startsWith('/ocr/core/') || url.pathname.startsWith('/pdfjs/cmaps/'),
             handler: 'CacheFirst',
             options: { cacheName: 'maskmango-engine-v1', cacheableResponse: { statuses: [200] } },
+          },
+          {
+            // Vision engines (QR reader, face runtime and model) and the Indian-language OCR data: fetched
+            // once, when first used, then kept so they work offline. English is precached, not here.
+            urlPattern: ({ url }) => url.pathname.startsWith('/vision/') || (url.pathname.startsWith('/ocr/lang/') && !url.pathname.endsWith('/eng.traineddata.gz')),
+            handler: 'CacheFirst',
+            options: { cacheName: 'maskmango-optional-v1', cacheableResponse: { statuses: [200] } },
           },
         ],
         importScripts: ['share-target-sw.js'],

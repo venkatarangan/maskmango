@@ -4,6 +4,14 @@
 import type { Finding, Word } from '../types';
 import { valueAfter, type LabelIndex } from '../labels/engine';
 import type { CategoryId } from '../types';
+import { genderWordsPattern, regionalLabels } from '../labels/regional';
+import { normaliseText } from '../normalise';
+
+/** Date-of-birth wordings in every supported language, as one alternation (spaces match any whitespace). */
+const REGIONAL_DOB = regionalLabels.flatMap((r) => r.fields.dob).map((w) => normaliseText(w).replace(/\s+/g, '\\s*')).join('|');
+const DOB_ANCHOR = new RegExp(`\\bdob\\b|d\\.o\\.b|year\\s+of\\s+birth|date\\s+of\\s+birth|जन्म|${REGIONAL_DOB}`, 'iu');
+/** male / female / transgender in English and every supported language. */
+const GENDER_WORD = new RegExp(`(?<![\\p{L}\\p{M}])(?:male|female|transgender|${genderWordsPattern()})(?![\\p{L}\\p{M}])`, 'iu');
 
 export type DocType = 'aadhaar-front' | 'aadhaar-back' | 'pan' | 'passport' | 'voter';
 
@@ -32,12 +40,12 @@ const FIELD_LABELS = /date\s+of\s+birth|\bdob\b|year\s+of\s+birth|signature|fath
 export const templates: Template[] = [
   {
     id: 'aadhaar-front',
-    detect: [[/aadhaar|aadhar|आधार|unique\s+identification|uidai|government\s+of\s+india|भारत\s*सरकार/i], [/\bdob\b|d\.o\.b|year\s+of\s+birth|date\s+of\s+birth|जन्म/i]],
+    detect: [[/aadhaar|aadhar|आधार|unique\s+identification|uidai|government\s+of\s+india|भारत\s*सरकार/i], [DOB_ANCHOR]],
     boilerplate: GOV,
     rules: [
-      { kind: 'above', anchor: /\bdob\b|d\.o\.b|year\s+of\s+birth|date\s+of\s+birth|जन्म/i, category: 'name', maxLines: 2 },
+      { kind: 'above', anchor: DOB_ANCHOR, category: 'name', maxLines: 2 },
       // The gender is printed without a label ("MALE", "पुरुष / MALE"); only used when Sex is switched on.
-      { kind: 'label', label: /\b(?:male|female|transgender)\b/i, category: 'sex', as: 'value', maxWords: 3, includeMatch: true },
+      { kind: 'label', label: GENDER_WORD, category: 'sex', as: 'value', maxWords: 3, includeMatch: true },
     ],
   },
   {

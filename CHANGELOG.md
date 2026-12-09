@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.3.0 (December 2026)
+
+QR codes, faces and Indian languages (Phase 3), plus editing-safety fixes from the review of Phase 2.
+
+- QR codes and barcodes (on by default): the browser's own reader when it supports every format we need, otherwise zxing-wasm (self-hosted, loaded on first use). Whole image, then overlapping tiles, then an enlarged copy. Only the position is used; what a code says is never decoded for display, stored or logged.
+- Face photos (on by default): MediaPipe BlazeFace short-range (self-hosted runtime and model, loaded on first use, cached by the service worker, not precached). Whole image plus overlapping tiles, merged, with a rule that keeps false alarms off text-heavy pages. The mask adds room for hair and chin, or covers the photo frame when one is found. A fetch guard stops the library's usage reporting from ever leaving the browser.
+- Signature (off by default, best effort): ink next to a "Signature" label, bounded to about three label heights by four label widths.
+- Indian languages: Settings > Document languages adds Hindi, Tamil, Telugu, Kannada, Malayalam, Bengali, Marathi, Gujarati, Punjabi, Odia and Urdu with their download sizes. Files are self-hosted, fetched on demand and cached, never precached. A one-line hint appears when the browser is set to an Indian language; nothing downloads on its own. Digits in Indian scripts are read as 0-9 before the rules run. Label dictionaries in all eleven languages (native-speaker review welcome).
+- Bilingual Aadhaar cards: the regional name line and the regional address block are masked by position and ink even with English-only OCR.
+- Settings shows how QR reading and faces run on this browser (Built-in, Downloaded, Ready); the face option is hidden where WebAssembly SIMD is missing.
+- Double-check also finds QR codes, barcodes and faces still readable in the output.
+- Masks from the vision detectors are used as detected (no extra padding that scales with a large photo).
+- Fixes from the Phase 2 review: the export is rebuilt only for the current masks; mouse hit slop and dragging from a mask; undo navigates to, highlights and announces an off-page change; the "Added N masks" message goes stale correctly; one prebuild at a time and a deferred prebuild on phones while editing; Share needs a fresh tap ("Share now"); two-finger pan and pinch in Edit mode; keyboard drawing and accessible names; steadier end-to-end tests (workers capped at four).
+- Tests: synthetic Aadhaar front and back with a QR code, a card with PDF417 and Code128, a plain photo card, a Hindi form and a signature form (`npm run fixtures:vision`); public-domain photo (Mona Lisa) and open-licence Noto fonts for the fixtures, with sources and licences in `tests/fixtures`.
+
 ## 0.2.0 (December 2026)
 
 Review and verify (Phase 2), plus fixes from the review of Phase 1.

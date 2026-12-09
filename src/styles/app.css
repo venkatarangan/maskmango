@@ -155,6 +155,16 @@
   width: 140px;
   accent-color: var(--mango);
 }
+.engine {
+  margin-left: 6px;
+  padding: 1px 8px;
+  border-radius: var(--pill);
+  background: var(--mango-tint);
+  color: var(--mango-ink);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
 .note {
   margin: 4px 0 0;
   color: var(--text-2);
@@ -557,4 +567,15 @@ button.mask-box {
   .spinner {
     animation-duration: 3s;
   }
+}
+
+/* A button that reads as a link inside a sentence */
+button.link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--mango-ink);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
 }

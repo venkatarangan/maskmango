@@ -84,4 +84,6 @@ export function startOver(): void {
   job.phase = 'idle';
   // Free the OCR engine too: its WASM heap still holds the last image it read.
   void import('../core/ocr').then((m) => m.disposeOcr()).catch(() => {});
+  // ...and the face detector's (its WebAssembly heap is large). It starts again when the next page needs it.
+  void import('../core/detect/vision/faces').then((m) => m.disposeFaces()).catch(() => {});
 }
