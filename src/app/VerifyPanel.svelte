@@ -13,7 +13,7 @@
   const failed = $derived(v.status === 'done' ? v.report.checks.filter((c) => !c.ok) : []);
 </script>
 
-<section class="verify" data-testid="verify" aria-live="polite" aria-label="Double-check result">
+<section class="verify" data-testid="verify" data-status={v.status} aria-live="polite" aria-label="Double-check result">
   {#if v.status === 'running'}
     <p class="verify-line" role="status">
       <span class="spinner" aria-hidden="true"></span>
@@ -49,7 +49,7 @@
       {/if}
       {#each failed as c (c.text)}<p class="verify-line warn" role="alert"><Icon name="warning" /> {c.text}</p>{/each}
     {/if}
-    {#if v.maskedAdded > 0}
+    {#if v.maskedAdded > 0 && v.maskedAddedVersion === session.version}
       <p class="verify-line ok"><Icon name="check" /> Added {v.maskedAdded === 1 ? '1 mask' : `${v.maskedAdded} masks`}. Your download now includes {v.maskedAdded === 1 ? 'it' : 'them'}.</p>
     {/if}
     {#if r.shown > 0}

@@ -7,7 +7,8 @@ import { exportImage } from '../export/image';
 import { buildPdf, type PdfPage } from '../export/pdf';
 import { config } from '../../config';
 import { redactRects, type IntRect, type RedactStyle } from '../redact';
-import { ReviewModel } from './model';
+import { CancelledError } from '../load/errors';
+import { ReviewModel, type ReviewItem } from './model';
 import type { HeldPage } from './pages';
 import { pageRects, type ItemRect } from './rects';
 import type { Finding } from '../detect/types';
@@ -30,6 +31,21 @@ export interface ReviewDocumentInit {
   pages: ReviewPageInit[];
 }
 
+/** A build that was overtaken by an edit; its file is not used. */
+export class SupersededError extends Error {
+  constructor() {
+    super('superseded');
+    this.name = 'SupersededError';
+  }
+}
+
+interface BuiltEntry {
+  version: number;
+  promise: Promise<Blob>;
+  /** Set once the build has finished. */
+  blob: Blob | null;
+}
+
 export class ReviewDocument {
   readonly kind: 'image' | 'pdf';
   readonly mime: string;
@@ -38,7 +54,7 @@ export class ReviewDocument {
   readonly style: RedactStyle;
   readonly model: ReviewModel;
   readonly pages: ReviewPageInit[];
-  private built: { version: number; promise: Promise<Blob> } | null = null;
+  private built: BuiltEntry | null = null;
   private disposed = false;
 
   constructor(init: ReviewDocumentInit) {
@@ -88,27 +104,81 @@ export class ReviewDocument {
     }
   }
 
-  /**
-   * The output file for the current state (same format as the input). The result is remembered until the
-   * state changes, so Download straight after a background build is instant.
-   */
-  buildOutput(): Promise<Blob> {
-    const version = this.model.version;
-    if (this.built?.version === version) return this.built.promise;
-    const promise = this.build();
-    this.built = { version, promise };
-    promise.catch(() => {
-      if (this.built?.promise === promise) this.built = null;
-    });
-    return promise;
+  /** The output file if one for the current state is already built, else null (so a click can use it at once). */
+  readyOutput(): Blob | null {
+    return this.built && this.built.version === this.model.version ? this.built.blob : null;
   }
 
-  private async build(): Promise<Blob> {
+  /**
+   * The output file for the CURRENT state (same format as the input). A file built for an older state is
+   * never returned: if an edit lands while it is being written, it is dropped and the file is built
+   * again, until the one delivered matches the state at that moment. `onRetry` is told each time that
+   * happens. Only one build runs at a time; a build that falls behind stops at the next page.
+   * The result is remembered until the state changes, so Download right after a background build is instant.
+   */
+  async buildOutput(onRetry?: () => void): Promise<Blob> {
+    for (;;) {
+      if (this.disposed) throw new CancelledError();
+      const version = this.model.version;
+      try {
+        const blob = await this.entryFor(version).promise;
+        if (this.model.version === version && !this.disposed) return blob;
+      } catch (err) {
+        if (!(err instanceof SupersededError)) throw err;
+      }
+      onRetry?.();
+    }
+  }
+
+  /**
+   * Builds the file for the current state once, without following later edits (the background build uses
+   * this, so a stream of edits does not start a build per edit). True when the file is still current.
+   */
+  async prepare(): Promise<boolean> {
+    const version = this.model.version;
+    try {
+      await this.entryFor(version).promise;
+    } catch (err) {
+      if (err instanceof SupersededError) return false;
+      throw err;
+    }
+    return this.model.version === version && !this.disposed;
+  }
+
+  /** Is this blob the output for the state right now? */
+  isCurrent(blob: Blob): boolean {
+    return !this.disposed && this.built?.version === this.model.version && this.built.blob === blob;
+  }
+
+  private entryFor(version: number): BuiltEntry {
+    return this.built && this.built.version === version ? this.built : this.start(version);
+  }
+
+  private start(version: number): BuiltEntry {
     // The state is read once, up front: edits made while the file is being written go into the next one.
     const rects = this.pages.map((_, i) => this.maskedRects(i));
+    const previous = this.built?.promise;
+    const entry: BuiltEntry = { version, blob: null, promise: Promise.resolve(null as unknown as Blob) };
+    entry.promise = (async () => {
+      await previous?.catch(() => {}); // one build in flight at most
+      const stale = () => this.disposed || this.model.version !== version;
+      if (stale()) throw new SupersededError();
+      const blob = await this.build(rects, stale);
+      entry.blob = blob;
+      return blob;
+    })();
+    entry.promise.catch(() => {
+      if (this.built === entry) this.built = null;
+    });
+    this.built = entry;
+    return entry;
+  }
+
+  private async build(rects: IntRect[][], stale: () => boolean): Promise<Blob> {
     if (this.kind === 'image') {
       const canvas = await this.renderFull(0, true, rects[0]);
       try {
+        if (stale()) throw new SupersededError();
         return await exportImage(canvas, this.mime);
       } finally {
         releaseCanvas(canvas);
@@ -116,6 +186,7 @@ export class ReviewDocument {
     }
     const pdfPages: PdfPage[] = [];
     for (let i = 0; i < this.pages.length; i++) {
+      if (stale()) throw new SupersededError();
       const canvas = await this.renderFull(i, true, rects[i]);
       try {
         const jpeg = await canvasToBlob(canvas, 'image/jpeg', config.output.pdf.jpegQuality);
@@ -124,7 +195,13 @@ export class ReviewDocument {
         releaseCanvas(canvas);
       }
     }
+    if (stale()) throw new SupersededError();
     return buildPdf(pdfPages);
+  }
+
+  /** Rects of one item (even one that no longer exists in the model), as drawn on the page. */
+  itemRects(page: number, item: ReviewItem): IntRect[] {
+    return pageRects([item], this.pages[page].words, this.style, this.size(page)).map((r) => r.rect);
   }
 
   /** Frees the held pages. The document cannot be used afterwards. */

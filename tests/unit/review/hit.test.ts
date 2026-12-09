@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { dragBox, hitTest, type HitTarget } from '../../../src/core/review/hit';
+import { distance, dragBox, edgeDistance, hitTest, isDrag, moveBox, pinchZoom, resizeBox, type HitTarget } from '../../../src/core/review/hit';
 import { exactRect } from '../../../src/core/redact';
 import { ReviewModel } from '../../../src/core/review/model';
 import { pageRects } from '../../../src/core/review/rects';
@@ -31,6 +31,59 @@ describe('hitTest', () => {
     expect(hitTest(targets, 97, 95)).toBeNull();
     expect(hitTest(targets, 97, 95, 6)).toBe(1);
     expect(hitTest(targets, 80, 95, 6)).toBeNull();
+  });
+});
+
+describe('hitTest: slop for fingers and pens only, nearest edge wins', () => {
+  const targets = [t(1, 100, 100, 50, 10)];
+  it('a mouse (no slop) does not reach a mask 3 px away', () => {
+    expect(hitTest(targets, 97, 105)).toBeNull();
+    expect(hitTest(targets, 97, 105, 0)).toBeNull();
+    expect(hitTest(targets, 100, 105)).toBe(1); // the edge itself is inside
+  });
+  it('with slop, a point just outside counts; the circle is measured to the edge', () => {
+    expect(hitTest(targets, 97, 105, 4)).toBe(1);
+    expect(hitTest(targets, 95, 105, 4)).toBeNull();
+    expect(edgeDistance(targets[0].rect, 97, 95)).toBeCloseTo(Math.hypot(3, 5));
+    expect(edgeDistance(targets[0].rect, 120, 105)).toBe(0);
+  });
+  it('picks the box with the nearest edge among several in reach, the smaller area on a tie', () => {
+    const near = t(1, 100, 100, 40, 10); // 2 px to the left of the tap
+    const far = t(2, 0, 100, 96, 10); // 4 px to the left of the tap... and bigger
+    expect(hitTest([far, near], 98 - 0, 105, 6)).toBe(1);
+    expect(hitTest([near, far], 98, 105, 6)).toBe(1);
+    const a = t(3, 100, 100, 100, 100); // equally near (both 3 px to the right of x=97): the smaller wins
+    const b = t(4, 100, 100, 20, 20);
+    expect(hitTest([a, b], 97, 110, 5)).toBe(4);
+    expect(hitTest([b, a], 97, 110, 5)).toBe(4);
+  });
+  it('inside beats nearby: a tap inside a big box is not stolen by a small neighbour just outside', () => {
+    const big = t(1, 0, 0, 300, 100);
+    const smallNeighbour = t(2, 140, 100, 20, 10); // starts 1 px below the big box's bottom edge
+    expect(hitTest([big, smallNeighbour], 150, 99, 6)).toBe(1);
+    expect(hitTest([smallNeighbour, big], 150, 99, 6)).toBe(1);
+  });
+});
+
+describe('gesture helpers', () => {
+  it('a move of more than the threshold is a drag, anything up to it a tap', () => {
+    expect(isDrag(6, 6)).toBe(false);
+    expect(isDrag(6.1, 6)).toBe(true);
+    expect(distance({ x: 0, y: 0 }, { x: 3, y: 4 })).toBe(5);
+  });
+  it('pinchZoom follows the finger distance and stays inside its limits', () => {
+    expect(pinchZoom(1, 100, 200, 1, 4)).toBe(2);
+    expect(pinchZoom(2, 100, 50, 1, 4)).toBe(1);
+    expect(pinchZoom(1, 100, 10, 1, 4)).toBe(1);
+    expect(pinchZoom(3, 100, 900, 1, 4)).toBe(4);
+    expect(pinchZoom(2, 0, 50, 1, 4)).toBe(2);
+  });
+  it('moveBox and resizeBox keep a keyboard-drawn box inside the page', () => {
+    const page = { width: 500, height: 400 };
+    expect(moveBox({ x: 10, y: 10, w: 100, h: 50 }, -50, -50, page)).toEqual({ x: 0, y: 0, w: 100, h: 50 });
+    expect(moveBox({ x: 10, y: 10, w: 100, h: 50 }, 1000, 1000, page)).toEqual({ x: 400, y: 350, w: 100, h: 50 });
+    expect(resizeBox({ x: 450, y: 10, w: 40, h: 50 }, 100, 0, page, 4)).toEqual({ x: 450, y: 10, w: 50, h: 50 });
+    expect(resizeBox({ x: 10, y: 10, w: 40, h: 50 }, -100, -100, page, 4)).toEqual({ x: 10, y: 10, w: 4, h: 4 });
   });
 });
 

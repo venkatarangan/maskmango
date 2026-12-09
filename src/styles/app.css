@@ -419,6 +419,10 @@ button.mask-box {
   outline: 1px solid color-mix(in srgb, var(--mango) 70%, transparent);
   outline-offset: 0;
 }
+.mask-box.part {
+  outline: 1px solid color-mix(in srgb, var(--mango) 70%, transparent);
+  pointer-events: none;
+}
 .mask-box.manual {
   outline: 1px solid var(--mango);
 }
@@ -426,6 +430,24 @@ button.mask-box {
   border: 2px dashed var(--mango);
   background: color-mix(in srgb, var(--mango) 10%, transparent);
   outline: none;
+}
+.flash {
+  position: absolute;
+  box-sizing: border-box;
+  border: 3px solid var(--mango);
+  background: color-mix(in srgb, var(--mango) 35%, transparent);
+  pointer-events: none;
+  animation: flash 0.8s ease-in-out 2;
+}
+@keyframes flash {
+  50% {
+    background: color-mix(in srgb, var(--mango) 10%, transparent);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .flash {
+    animation: none;
+  }
 }
 .mask-box.draft {
   border: 2px dashed var(--mango);

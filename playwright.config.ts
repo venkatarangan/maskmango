@@ -6,6 +6,8 @@ export default defineConfig({
   timeout: 60_000,
   expect: { timeout: 15_000 },
   fullyParallel: true,
+  // Each test runs OCR (WASM, heavy). More than four at once starve each other and time out, in CI and locally.
+  workers: Number(process.env.PW_WORKERS) || 4,
   retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? [['list'], ['github']] : 'list',
   use: {

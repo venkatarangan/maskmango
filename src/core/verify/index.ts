@@ -119,13 +119,13 @@ async function crop(page: AnyCanvas, bbox: BBox): Promise<Blob> {
 export async function doubleCheck(doc: ReviewDocument, options: VerifyOptions): Promise<VerifyReport> {
   const { signal, onProgress } = options;
   const pages = doc.pageCount;
-  // What was masked and what was shown on purpose, as of now.
+  onProgress?.('building', 0, pages);
+  // buildOutput returns a file for the state at the moment it resolves, so what was masked and what was
+  // shown on purpose can be read right after it (same tick, no edit can slip in between).
+  const output = await doc.buildOutput();
   const version = doc.model.version;
   const rects = Array.from({ length: pages }, (_, i) => doc.rects(i));
   const shown = doc.model.shownCount;
-
-  onProgress?.('building', 0, pages);
-  const output = await doc.buildOutput();
   abortIf(signal);
 
   onProgress?.('opening', 0, pages);

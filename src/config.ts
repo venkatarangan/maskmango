@@ -86,11 +86,15 @@ export const config = {
     // pages are kept as lossless PNGs and decoded when needed.
     keepBitmapPixels: 48_000_000,
     minBoxPx: 6, // a drawn box must be at least this many screen pixels wide and tall
-    hitSlopPx: 4, // extra reach (screen pixels) around a mask for taps
+    hitSlopPx: 4, // extra reach (screen pixels) around a mask for finger and pen taps (never for a mouse)
+    dragThresholdPx: 6, // a pointer that moves more than this (screen pixels) is drawing, not tapping
     zoomSteps: [1, 1.5, 2, 3, 4],
     displayMaxPixels: 16_000_000, // size limit of the on-screen canvas
     redrawDebounceMs: 60,
     prebuildDelayMs: 1500, // the download file is prepared in the background this long after the last edit
+    prebuildOnPhoneWhileEditing: false, // phones wait until Edit mode is left (a build competes with the finger for memory and CPU)
+    highlightMs: 1600, // how long the boxes changed by Undo or Redo stay highlighted
+    keyboardBoxStepPx: 8, // arrow keys move or resize a keyboard-drawn box by this many screen pixels
     historyLimit: 200,
   },
 

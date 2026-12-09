@@ -5,13 +5,18 @@ import { config } from '../config';
 import type { ProcessResult } from '../core/pipeline';
 import { CancelledError } from '../core/load/errors';
 import type { ReviewDocument } from '../core/review/document';
+import { announceChange, pageToShow } from '../core/review/describe';
+import { moveBox, resizeBox } from '../core/review/hit';
+import { isManual, type LastChange, type ReviewItem } from '../core/review/model';
+import type { IntRect } from '../core/redact';
+import { chipLabel } from './format';
 import { residualFindings, type Residual, type VerifyReport, type VerifyStage } from '../core/verify';
 import { settings } from './settings.svelte';
 
 export type VerifyState =
   | { status: 'idle' }
   | { status: 'running'; stage: VerifyStage; page: number; pages: number; background: boolean }
-  | { status: 'done'; report: VerifyReport; thumbs: Record<number, string>; maskedAdded: number }
+  | { status: 'done'; report: VerifyReport; thumbs: Record<number, string>; maskedAdded: number; maskedAddedVersion: number }
   | { status: 'error'; message: string };
 
 export class ReviewSession {
@@ -25,11 +30,28 @@ export class ReviewSession {
   showOriginal = $state(false);
   verify = $state<VerifyState>({ status: 'idle' });
   busy = $state<'download' | 'share' | null>(null);
+  /** True while a file is being rebuilt because an edit landed during the build ("Updating..."). */
+  updating = $state(false);
   error = $state('');
+  /** The `version` of the file that is already built (Download and Share are then instant). */
+  preparedVersion = $state(-1);
+  /** A file built for Share that waits for a fresh tap ("Share now"): browsers want a tap right before share(). */
+  shareReady = $state<{ blob: Blob; version: number } | null>(null);
+  /** Text for the live region (screen readers). */
+  announcement = $state('');
+  /** Boxes Undo or Redo just changed, shown briefly so the eye finds them. */
+  highlight = $state<{ page: number; rects: IntRect[] } | null>(null);
+  /** A box being placed with the keyboard (page pixels), before Enter. */
+  keyDraft = $state<{ page: number; x: number; y: number; w: number; h: number } | null>(null);
 
   private urls = new Set<string>();
   private verifyAbort: AbortController | null = null;
   private prebuildTimer: ReturnType<typeof setTimeout> | undefined;
+  private prebuilding = false;
+  private prebuildDeferred = false;
+  private interacting = false;
+  private announceTimer: ReturnType<typeof setTimeout> | undefined;
+  private highlightTimer: ReturnType<typeof setTimeout> | undefined;
   private unsubscribe: () => void;
   private disposed = false;
 
@@ -38,6 +60,8 @@ export class ReviewSession {
     this.doc = result.doc;
     this.unsubscribe = this.doc.model.subscribe(() => {
       this.version = this.doc.model.version;
+      if (this.shareReady && this.shareReady.version !== this.version) this.shareReady = null;
+      this.afterChange(this.doc.model.lastChange);
       this.schedulePrebuild();
     });
     this.schedulePrebuild();
@@ -71,7 +95,9 @@ export class ReviewSession {
     this.zoom = 1;
   }
   goto(page: number): void {
-    this.page = Math.min(this.pageCount - 1, Math.max(0, page));
+    const next = Math.min(this.pageCount - 1, Math.max(0, page));
+    if (next !== this.page) this.keyDraft = null;
+    this.page = next;
   }
 
   // ---- edits (thin wrappers, so components do not reach into the model) ----
@@ -89,15 +115,109 @@ export class ReviewSession {
     this.doc.model.redo();
   }
 
+  private labelOf = (item: ReviewItem): string => (isManual(item) ? 'Drawn box' : chipLabel(item.finding.category, config.categories.find((c) => c.id === item.finding.category)?.label ?? item.finding.category));
+
+  /** Says what a change did (screen readers); after Undo or Redo also shows where it happened. */
+  private afterChange(last: LastChange): void {
+    this.announce(announceChange(last, this.labelOf));
+    if (last.via === 'edit') return;
+    const target = pageToShow(last.changes, this.page);
+    if (target === null) return;
+    this.goto(target);
+    const rects = last.changes.filter((c) => c.page === target).flatMap((c) => this.doc.itemRects(target, c.item));
+    this.highlight = { page: target, rects };
+    clearTimeout(this.highlightTimer);
+    this.highlightTimer = setTimeout(() => (this.highlight = null), config.review.highlightMs);
+  }
+
+  /** Puts a message in the live region. The region is emptied first so the same text is read again. */
+  announce(text: string): void {
+    clearTimeout(this.announceTimer);
+    this.announcement = '';
+    this.announceTimer = setTimeout(() => (this.announcement = text), 40);
+  }
+
+  // ---- drawing with the keyboard (N, arrows, Shift+arrows, Enter, Escape) ----
+
+  startKeyDraft(centre: { x: number; y: number }, size: { w: number; h: number }): void {
+    const { width, height } = this.doc.size(this.page);
+    const w = Math.min(width, Math.max(1, size.w));
+    const h = Math.min(height, Math.max(1, size.h));
+    this.keyDraft = { page: this.page, ...moveBox({ x: centre.x - w / 2, y: centre.y - h / 2, w, h }, 0, 0, { width, height }) };
+    this.announce('New box. Arrow keys move it, Shift with arrow keys resizes it, Enter confirms, Escape cancels.');
+  }
+  nudgeKeyDraft(dx: number, dy: number, resize: boolean): void {
+    const d = this.keyDraft;
+    if (!d) return;
+    const bounds = this.doc.size(d.page);
+    const box = resize ? resizeBox(d, dx, dy, bounds, 4) : moveBox(d, dx, dy, bounds);
+    this.keyDraft = { page: d.page, x: box.x, y: box.y, w: box.w, h: box.h };
+  }
+  confirmKeyDraft(): void {
+    const d = this.keyDraft;
+    if (!d) return;
+    this.keyDraft = null;
+    this.doc.model.addManual(d.page, { x: d.x, y: d.y, w: d.w, h: d.h });
+  }
+  cancelKeyDraft(): void {
+    if (!this.keyDraft) return;
+    this.keyDraft = null;
+    this.announce('Box cancelled.');
+  }
+
   // ---- output ----
+
+  /** True while the file for the current masks is already built. */
+  get prepared(): boolean {
+    return this.preparedVersion === this.version;
+  }
+
+  /** Marks a pointer gesture in progress; the background build waits for it to end. */
+  setInteracting(on: boolean): void {
+    this.interacting = on;
+    if (!on) this.resumePrebuild();
+  }
 
   /** The download file is prepared in the background shortly after each edit, so Download is quick. */
   private schedulePrebuild(): void {
     clearTimeout(this.prebuildTimer);
     if (this.disposed) return;
-    this.prebuildTimer = setTimeout(() => {
-      if (!this.disposed) void this.doc.buildOutput().catch(() => {});
-    }, config.review.prebuildDelayMs);
+    this.prebuildTimer = setTimeout(() => this.runPrebuild(), config.review.prebuildDelayMs);
+  }
+
+  /** A phone does not build while the visitor is in Edit mode or has a finger on the page. */
+  private shouldWait(): boolean {
+    if (this.interacting) return true;
+    if (!this.edit || config.review.prebuildOnPhoneWhileEditing) return false;
+    return typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+  }
+
+  /** Called when Edit mode is left or a gesture ends: builds if a build was put off. */
+  resumePrebuild(): void {
+    if (this.prebuildDeferred && !this.disposed) {
+      this.prebuildDeferred = false;
+      this.schedulePrebuild();
+    }
+  }
+
+  private runPrebuild(): void {
+    if (this.disposed || this.prepared) return;
+    if (this.shouldWait()) {
+      this.prebuildDeferred = true;
+      return;
+    }
+    if (this.prebuilding) return; // one build at a time; it asks for another when it finishes behind
+    this.prebuilding = true;
+    void this.doc
+      .prepare()
+      .then((current) => {
+        if (current && !this.disposed) this.preparedVersion = this.doc.model.version;
+      })
+      .catch(() => {})
+      .finally(() => {
+        this.prebuilding = false;
+        if (!this.disposed && !this.prepared) this.schedulePrebuild();
+      });
   }
 
   private track(url: string): string {
@@ -105,12 +225,24 @@ export class ReviewSession {
     return url;
   }
 
+  /** The output for the current masks. Edits made while it is built are never left out. */
+  private async currentOutput(): Promise<Blob> {
+    for (;;) {
+      const blob = await this.doc.buildOutput(() => (this.updating = true));
+      if (this.doc.isCurrent(blob)) {
+        this.preparedVersion = this.doc.model.version;
+        return blob;
+      }
+    }
+  }
+
   async download(): Promise<void> {
     if (this.busy) return;
     this.busy = 'download';
     this.error = '';
     try {
-      const blob = await this.doc.buildOutput();
+      const blob = await this.currentOutput();
+      // Nothing awaits between the check above and the click, so the file is the one for what is on screen.
       const a = document.createElement('a');
       a.href = this.track(URL.createObjectURL(blob));
       a.download = this.doc.outputName;
@@ -119,10 +251,12 @@ export class ReviewSession {
       a.click();
       a.remove();
     } catch (err) {
+      if (err instanceof CancelledError) return;
       console.error(err);
       this.error = 'The file could not be prepared. Try again, or start over with a smaller file.';
     } finally {
       this.busy = null;
+      this.updating = false;
     }
   }
 
@@ -133,17 +267,61 @@ export class ReviewSession {
     return navigator.canShare({ files: [new File([], this.doc.outputName, { type })] });
   }
 
-  async share(): Promise<void> {
+  /**
+   * Share needs a fresh tap ("user activation"). When the file is already built, navigator.share is called
+   * inside the tap itself. Otherwise the file is built first and a "Share now" button appears: its tap is
+   * the fresh activation.
+   */
+  share(): Promise<void> | void {
     if (this.busy) return;
-    this.busy = 'share';
     this.error = '';
+    const ready = this.doc.readyOutput();
+    if (ready) return this.shareBlob(ready);
+    return this.prepareShare();
+  }
+
+  /** The "Share now" tap. */
+  shareNow(): Promise<void> | void {
+    const r = this.shareReady;
+    if (!r || this.busy) return;
+    if (!this.doc.isCurrent(r.blob)) {
+      this.shareReady = null; // the masks changed after it was built
+      return this.share();
+    }
+    return this.shareBlob(r.blob);
+  }
+
+  private shareBlob(blob: Blob): Promise<void> {
+    this.shareReady = null;
+    this.busy = 'share';
+    let started: Promise<void>;
     try {
-      const blob = await this.doc.buildOutput();
-      await navigator.share({ files: [new File([blob], this.doc.outputName, { type: blob.type })], title: this.doc.outputName });
+      // Called synchronously from the tap.
+      started = navigator.share({ files: [new File([blob], this.doc.outputName, { type: blob.type })], title: this.doc.outputName });
     } catch (e) {
-      if ((e as Error).name !== 'AbortError') this.error = 'Sharing did not work on this device. Use Download instead.';
+      started = Promise.reject(e);
+    }
+    return started
+      .catch((e: Error) => {
+        if (e?.name !== 'AbortError') this.error = 'Sharing did not work on this device. Use Download instead.';
+      })
+      .finally(() => {
+        this.busy = null;
+      });
+  }
+
+  private async prepareShare(): Promise<void> {
+    this.busy = 'share';
+    try {
+      const blob = await this.currentOutput();
+      this.shareReady = { blob, version: this.doc.model.version };
+    } catch (err) {
+      if (err instanceof CancelledError) return;
+      console.error(err);
+      this.error = 'The file could not be prepared. Try again, or start over with a smaller file.';
     } finally {
       this.busy = null;
+      this.updating = false;
     }
   }
 
@@ -175,7 +353,7 @@ export class ReviewSession {
       if (this.disposed) return;
       const thumbs: Record<number, string> = {};
       for (const r of report.residuals) thumbs[r.id] = this.track(URL.createObjectURL(r.thumb));
-      this.verify = { status: 'done', report, thumbs, maskedAdded: 0 };
+      this.verify = { status: 'done', report, thumbs, maskedAdded: 0, maskedAddedVersion: -1 };
     } catch (err) {
       if (this.disposed || err instanceof CancelledError) return;
       console.error(err);
@@ -188,7 +366,8 @@ export class ReviewSession {
   /** Adds the double-check's residuals as masks ("Mask these too"). The download updates with them. */
   maskResiduals(list: Residual[] = this.verify.status === 'done' ? this.verify.report.residuals : []): number {
     const n = this.doc.model.addFindingsMany(residualFindings(list), 'verify');
-    if (this.verify.status === 'done') this.verify = { ...this.verify, maskedAdded: this.verify.maskedAdded + n };
+    // "Added N masks" is only true until the next change of the masks, so it remembers which state it described.
+    if (this.verify.status === 'done') this.verify = { ...this.verify, maskedAdded: this.verify.maskedAdded + n, maskedAddedVersion: this.doc.model.version };
     return n;
   }
 
@@ -202,6 +381,8 @@ export class ReviewSession {
   dispose(): void {
     this.disposed = true;
     clearTimeout(this.prebuildTimer);
+    clearTimeout(this.announceTimer);
+    clearTimeout(this.highlightTimer);
     this.verifyAbort?.abort();
     this.unsubscribe();
     for (const u of this.urls) URL.revokeObjectURL(u);

@@ -27,6 +27,37 @@ export interface ChipCount {
 
 type Snapshot = ReviewItem[][]; // per page; items are never mutated, only replaced
 
+/** What one step did, seen going forward: an item was masked, shown, added or deleted. */
+export type ChangeKind = 'masked' | 'shown' | 'added' | 'deleted';
+export interface Change {
+  page: number;
+  id: number;
+  kind: ChangeKind;
+  /** The item as it is after the step (for 'deleted': as it was before). */
+  item: ReviewItem;
+}
+export interface LastChange {
+  via: 'edit' | 'undo' | 'redo';
+  changes: Change[];
+}
+
+/** The items that differ between two snapshots, described as the step from `from` to `to`. */
+export function diffSnapshots(from: Snapshot, to: Snapshot): Change[] {
+  const out: Change[] = [];
+  const pages = Math.max(from.length, to.length);
+  for (let page = 0; page < pages; page++) {
+    const before = new Map((from[page] ?? []).map((i) => [i.id, i]));
+    const after = new Map((to[page] ?? []).map((i) => [i.id, i]));
+    for (const [id, item] of after) {
+      const old = before.get(id);
+      if (!old) out.push({ page, id, kind: 'added', item });
+      else if (old.enabled !== item.enabled) out.push({ page, id, kind: item.enabled ? 'masked' : 'shown', item });
+    }
+    for (const [id, item] of before) if (!after.has(id)) out.push({ page, id, kind: 'deleted', item });
+  }
+  return out;
+}
+
 const HISTORY_LIMIT = config.review.historyLimit;
 
 export class ReviewModel {
@@ -37,6 +68,8 @@ export class ReviewModel {
   private listeners = new Set<() => void>();
   /** Goes up by one on every change (including undo and redo). */
   version = 0;
+  /** What the latest change did; set before subscribers are told. */
+  lastChange: LastChange = { via: 'edit', changes: [] };
 
   constructor(
     /** Page sizes in raster pixels: hand-drawn boxes are kept inside them. */
@@ -107,6 +140,7 @@ export class ReviewModel {
   }
 
   private commit(next: Snapshot): void {
+    this.lastChange = { via: 'edit', changes: diffSnapshots(this.pages, next) };
     this.past.push(this.pages);
     if (this.past.length > HISTORY_LIMIT) this.past.shift();
     this.future = [];
@@ -122,6 +156,7 @@ export class ReviewModel {
   undo(): boolean {
     const prev = this.past.pop();
     if (!prev) return false;
+    this.lastChange = { via: 'undo', changes: diffSnapshots(prev, this.pages) }; // the step being undone, going forward
     this.future.push(this.pages);
     this.pages = prev;
     this.changed();
@@ -131,6 +166,7 @@ export class ReviewModel {
   redo(): boolean {
     const next = this.future.pop();
     if (!next) return false;
+    this.lastChange = { via: 'redo', changes: diffSnapshots(this.pages, next) };
     this.past.push(this.pages);
     this.pages = next;
     this.changed();

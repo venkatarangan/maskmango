@@ -63,10 +63,25 @@ export async function maskFile(page: Page, file: string | { name: string; mimeTy
   return { summary, chips, filename, bytes };
 }
 
-/** Waits until the viewer has drawn the current masks (the canvas says which state it shows). */
+/**
+ * Waits until the viewer has drawn the current masks. The stage says which masks version and page are
+ * current and the canvas says what it last drew, so this waits on state, not on time.
+ */
 export async function waitForDraw(page: Page, mode: 'masked' | 'original' = 'masked'): Promise<void> {
-  await page.waitForTimeout(150);
-  await expect(page.getByTestId('page-canvas')).toHaveAttribute('data-drawn', new RegExp(`:${mode}$`));
+  await page.waitForFunction(
+    (m) => {
+      const stage = document.querySelector<HTMLElement>('[data-testid=stage]');
+      const canvas = document.querySelector<HTMLElement>('[data-testid=page-canvas]');
+      return !!stage && !!canvas && canvas.dataset.drawn === `${stage.dataset.version}:${stage.dataset.page}:${m}`;
+    },
+    mode,
+    { timeout: 15_000 },
+  );
+}
+
+/** Waits until the background build has finished for the current masks (Download and Share are then instant). */
+export async function waitForPrepared(page: Page): Promise<void> {
+  await expect(page.getByTestId('actions')).toHaveAttribute('data-prepared', 'true', { timeout: 30_000 });
 }
 
 /** Share of dark pixels in boxes (given in page-raster pixels) of the viewer's canvas. */

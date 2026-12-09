@@ -161,6 +161,41 @@ describe('ReviewModel: undo and redo', () => {
   });
 });
 
+describe('ReviewModel: what the last change did (for Undo and Redo to show where)', () => {
+  it('describes a toggle, going forward, for an edit, its undo and its redo', () => {
+    const m = model();
+    const phone = m.items(0)[1];
+    m.toggleItem(0, phone.id);
+    expect(m.lastChange.via).toBe('edit');
+    expect(m.lastChange.changes).toMatchObject([{ page: 0, id: phone.id, kind: 'shown' }]);
+    m.undo();
+    expect(m.lastChange.via).toBe('undo');
+    expect(m.lastChange.changes).toMatchObject([{ page: 0, id: phone.id, kind: 'shown' }]); // the step that was undone
+    m.redo();
+    expect(m.lastChange.via).toBe('redo');
+    expect(m.lastChange.changes).toMatchObject([{ page: 0, id: phone.id, kind: 'shown' }]);
+  });
+  it('knows which page a step happened on, and adds and deletes', () => {
+    const m = model();
+    const email = m.items(1)[0];
+    m.toggleItem(1, email.id); // page 2
+    m.undo();
+    expect(m.lastChange.changes[0].page).toBe(1);
+    const drawn = m.addManual(1, { x: 5, y: 5, w: 40, h: 40 })!;
+    expect(m.lastChange.changes).toMatchObject([{ page: 1, id: drawn.id, kind: 'added' }]);
+    m.removeManual(1, drawn.id);
+    expect(m.lastChange.changes).toMatchObject([{ page: 1, id: drawn.id, kind: 'deleted' }]);
+    expect(m.lastChange.changes[0].item.id).toBe(drawn.id); // the removed item is still described
+    m.undo();
+    expect(m.lastChange.changes).toMatchObject([{ kind: 'deleted' }]); // undoing the delete: the step was a delete
+  });
+  it('a chip toggle lists every item it switched', () => {
+    const m = model();
+    m.toggleChip('phone');
+    expect(m.lastChange.changes.map((c) => c.kind)).toEqual(['shown', 'shown']);
+  });
+});
+
 describe('ReviewModel: findings added by the double-check', () => {
   it('adds them switched on with source "verify", as one undoable step', () => {
     const m = model();

@@ -38,6 +38,10 @@
     void session.version;
     return model.canRedo;
   });
+  // Leaving Edit mode lets a phone start the background build it put off.
+  $effect(() => {
+    if (!session.edit) session.resumePrebuild();
+  });
   const label = (key: string) => (key === 'manual' ? 'Drawn boxes' : chipLabel(key, config.categories.find((c) => c.id === key)?.label ?? key));
 
   // Keyboard: E toggles Edit, Ctrl/Cmd+Z undoes, Ctrl/Cmd+Shift+Z (or Ctrl+Y) redoes.
@@ -114,7 +118,7 @@
 
   {#if session.editing}
     <p class="hint edit-hint" role="status">
-      Edit mode: tap a mask to show it (dashed outline) and again to mask it. Drag on the page to draw a new mask. Press E to leave. When zoomed in, leave Edit mode to scroll.
+      Edit mode: tap a mask to show it (dashed outline) and again to mask it. Drag on the page to draw a new mask, even from on top of another one. Two fingers scroll and zoom the page. From the keyboard, press N for a new box, move it with the arrow keys, resize it with Shift and the arrows, Enter to keep it, Escape to cancel. Press E to leave.
     </p>
   {/if}
 
@@ -125,17 +129,28 @@
 
   {#each result.notes as note (note)}<p class="hint">{note}</p>{/each}
 
-  <div class="actions">
+  <div class="actions" data-testid="actions" data-prepared={session.prepared}>
     <button type="button" class="btn btn-filled" disabled={session.busy === 'download'} aria-busy={session.busy === 'download'} onclick={() => session.download()}>
-      <Icon name="download" /> {session.busy === 'download' ? 'Preparing…' : 'Download'}
+      <Icon name="download" /> {session.busy === 'download' ? (session.updating ? 'Updating…' : 'Preparing…') : 'Download'}
     </button>
-    {#if session.canShare}<button type="button" class="btn btn-outlined" disabled={session.busy === 'share'} onclick={() => session.share()}><Icon name="share" /> Share</button>{/if}
+    {#if session.canShare}
+      {#if session.shareReady}
+        <button type="button" class="btn btn-filled" onclick={() => session.shareNow()}><Icon name="share" /> Share now</button>
+      {:else}
+        <button type="button" class="btn btn-outlined" disabled={session.busy === 'share'} aria-busy={session.busy === 'share'} onclick={() => session.share()}>
+          <Icon name="share" /> {session.busy === 'share' ? (session.updating ? 'Updating…' : 'Preparing…') : 'Share'}
+        </button>
+      {/if}
+    {/if}
     <button type="button" class="btn btn-outlined" disabled={session.verify.status === 'running'} onclick={() => session.runVerify()}><Icon name="verified" /> Double-check</button>
     <button type="button" class="btn btn-outlined" onclick={startOver}>Start over</button>
   </div>
   {#if session.error}<p class="error" role="alert">{session.error}</p>{/if}
 
   <VerifyPanel {session} />
+
+  <!-- what screen readers are told about each change (toggle, draw, delete, undo, redo) -->
+  <div class="visually-hidden" role="status" aria-live="polite" aria-atomic="true" data-testid="announcer">{session.announcement}</div>
 
   <p class="hint">Detection is best effort. Always look through the preview before you share the file. The download is the masked version only.</p>
 </section>
