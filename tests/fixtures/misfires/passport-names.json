@@ -1,0 +1,166 @@
+{
+  "file": "passport-names.png",
+  "kind": "image",
+  "mime": "image/png",
+  "width": 1000,
+  "height": 1000,
+  "note": "Synthetic page that is NOT an ID. \"allow\" lists the categories that may be masked (real personal data on it); anything else masked is a misfire. \"keep\" regions must stay readable.",
+  "allow": [
+    "name",
+    "passport",
+    "dob"
+  ],
+  "pii": [
+    {
+      "category": "name",
+      "text": "BARTH",
+      "bbox": {
+        "x": 60,
+        "y": 215,
+        "w": 81,
+        "h": 27
+      }
+    },
+    {
+      "category": "name",
+      "text": "INDIRA",
+      "bbox": {
+        "x": 60,
+        "y": 297,
+        "w": 81,
+        "h": 27
+      }
+    },
+    {
+      "category": "dob",
+      "text": "14/02/1985",
+      "bbox": {
+        "x": 60,
+        "y": 460,
+        "w": 120,
+        "h": 27
+      }
+    },
+    {
+      "category": "passport",
+      "text": "P<INDBARTH<<INDIRA<<<<<<<<<<<<<<<<<<<<<<<<<<",
+      "bbox": {
+        "x": 60,
+        "y": 705,
+        "w": 713,
+        "h": 30
+      }
+    },
+    {
+      "category": "passport",
+      "text": "K9876543<4IND8502142F3001019<<<<<<<<<<<<<<08",
+      "bbox": {
+        "x": 60,
+        "y": 751,
+        "w": 713,
+        "h": 30
+      }
+    }
+  ],
+  "keep": [
+    {
+      "label": "title",
+      "bbox": {
+        "x": 60,
+        "y": 59,
+        "w": 332,
+        "h": 38
+      }
+    },
+    {
+      "label": "doc",
+      "bbox": {
+        "x": 60,
+        "y": 134,
+        "w": 405,
+        "h": 27
+      }
+    },
+    {
+      "label": "l-surname",
+      "bbox": {
+        "x": 60,
+        "y": 175,
+        "w": 97,
+        "h": 27
+      }
+    },
+    {
+      "label": "l-given",
+      "bbox": {
+        "x": 60,
+        "y": 256,
+        "w": 161,
+        "h": 27
+      }
+    },
+    {
+      "label": "l-nat",
+      "bbox": {
+        "x": 60,
+        "y": 338,
+        "w": 112,
+        "h": 27
+      }
+    },
+    {
+      "label": "nat",
+      "bbox": {
+        "x": 60,
+        "y": 379,
+        "w": 81,
+        "h": 27
+      }
+    },
+    {
+      "label": "l-dob",
+      "bbox": {
+        "x": 60,
+        "y": 419,
+        "w": 133,
+        "h": 27
+      }
+    },
+    {
+      "label": "l-pob",
+      "bbox": {
+        "x": 60,
+        "y": 501,
+        "w": 143,
+        "h": 27
+      }
+    },
+    {
+      "label": "pob",
+      "bbox": {
+        "x": 60,
+        "y": 542,
+        "w": 204,
+        "h": 27
+      }
+    },
+    {
+      "label": "l-auth",
+      "bbox": {
+        "x": 60,
+        "y": 583,
+        "w": 176,
+        "h": 27
+      }
+    },
+    {
+      "label": "auth",
+      "bbox": {
+        "x": 60,
+        "y": 623,
+        "w": 353,
+        "h": 27
+      }
+    }
+  ]
+}

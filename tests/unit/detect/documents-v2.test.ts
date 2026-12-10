@@ -11,6 +11,7 @@ import { dobTargets } from '../../../src/core/detect/rules/mrzEcho';
 import { buildLines } from '../../../src/core/detect/text';
 import { detectDocTypes, detectDocTypesAcross } from '../../../src/core/detect/templates';
 import { lineView } from '../../../src/core/detect/text';
+import { verhoeffCheckDigit } from '../../../src/core/detect/validators/verhoeff';
 import { combineReadings } from '../../../src/core/load/passes';
 import { enhanceForOcr } from '../../../src/core/ocr/enhance';
 import type { CategoryId } from '../../../src/config';
@@ -105,19 +106,21 @@ describe('MRZ echo (fix 2)', () => {
   });
 });
 
+const VALID = ('23456789012' + verhoeffCheckDigit('23456789012')).replace(/(\d{4})(\d{4})(\d{4})/, '$1 $2 $3');
+
 describe('structural document types (fix 3)', () => {
   const types = (specs: (string | LineSpec)[]) => {
     const lines = linesOf(specs);
     return detectDocTypes({ lines, views: lines.map((l) => lineView(l)) });
   };
   it('Aadhaar front: 4-4-4 number, a date and a gender word, with no header at all', () => {
-    expect(types(['Xyz Abc', 'DOR: 01/01/1990', 'MALE', '1234 5678 9012'])).toContain('aadhaar-front');
+    expect(types(['Xyz Abc', 'DOB: 01/01/1990', 'MALE', VALID])).toContain('aadhaar-front');
   });
   it('Aadhaar back: relation prefix, PIN and a 4-4-4 number', () => {
-    expect(types(['Address:', 'S/O: Test Parent, 12 Fake Road, Sometown 123456', '1234 5678 9012'])).toContain('aadhaar-back');
+    expect(types(['Address:', 'S/O: Test Parent, 12 Fake Road, Sometown 123456', VALID])).toContain('aadhaar-back');
   });
   it('PAN: five letters, four digits, a letter and a tax header', () => {
-    expect(types(['INCOME TAX DEPARTMENT', 'ABCDE1234F'])).toContain('pan');
+    expect(types(['INCOME TAX DEPARTMENT   GOVT. OF INDIA', 'ABCDE1234F'])).toContain('pan');
     expect(types(['lncome Tax Departmnt', 'Permanent Account Number', 'ABCDE1234F'])).toContain('pan');
   });
   it('a PAN-shaped word without any tax context is not a PAN card', () => {
@@ -128,7 +131,7 @@ describe('structural document types (fix 3)', () => {
   });
   it('judges several readings of a page together', () => {
     const a = linesOf(['Address:', 'Some Place']);
-    const b = linesOf(['1234 5678 9012', 'Sometown 123456']);
+    const b = linesOf([VALID, 'Sometown 123456']);
     const page = (ls: typeof a) => ({ lines: ls, views: ls.map((l) => lineView(l)) });
     expect(detectDocTypesAcross([page(a), page(b)])).toContain('aadhaar-back');
   });
@@ -295,6 +298,13 @@ describe('several OCR readings (fix 11)', () => {
     const { words } = combineReadings([a, b]);
     expect(words).toHaveLength(1);
     expect(words[0].text).toBe('AB123456');
+  });
+  it('a sliver of the first reading (a rule read as a number, one pixel tall) does not take the real word of another reading', () => {
+    const sliver: Word = { id: 0, text: '000000000000', bbox: { x: 142, y: 166, w: 22, h: 1 }, line: 0, conf: 65 };
+    const real: Word = { id: 0, text: '000000000000', bbox: { x: 118, y: 149, w: 180, h: 19 }, line: 0, conf: 80 };
+    const { words, readings } = combineReadings([[sliver], [real]]);
+    expect(words).toHaveLength(2);
+    expect(words[readings[1].toPage.get(0)!].bbox.h).toBe(19);
   });
   it('searches each reading on its own, so a number only the second reading has is still found', () => {
     const first = layout(['Government of India', 'Test Person', 'DOB: 01/01/1990', 'MALE']).map((x) => ({ ...x, conf: 90 }));

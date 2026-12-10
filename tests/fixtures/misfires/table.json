@@ -1,0 +1,11 @@
+{
+  "file": "table.png",
+  "kind": "image",
+  "mime": "image/png",
+  "width": 1240,
+  "height": 1808,
+  "note": "Synthetic page that is NOT an ID. \"allow\" lists the categories that may be masked (real personal data on it); anything else masked is a misfire. \"keep\" regions must stay readable.",
+  "allow": [],
+  "pii": [],
+  "keep": []
+}

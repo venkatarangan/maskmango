@@ -6,6 +6,7 @@ import { context2d, createCanvas, releaseCanvas } from './canvas';
 import { classify, pixelStats, wantsScene, type SceneKind } from './detect/classify';
 import { detect, localeRegion } from './detect';
 import { findingBoxes } from './detect/boxes';
+import { boundTallBoxes } from './detect/sanity';
 import { unionBox } from './detect/text';
 import type { AnyCanvas } from './canvas';
 import type { BBox, Finding, Word } from './detect/types';
@@ -215,7 +216,7 @@ async function detectPage(ctx: PageContext, notes: Set<string>): Promise<PageDet
           return !plateBoxes.some((b) => share(u, b) >= 0.6);
         })
       : findings;
-    return { findings: [...kept, ...vision.findings], words, kind, docTypes: first.docTypes }; // box findings are never merged with word findings
+    return { findings: boundTallBoxes([...kept, ...vision.findings], words), words, kind, docTypes: first.docTypes }; // box findings are never merged with word findings
   } finally {
     await session?.close();
   }

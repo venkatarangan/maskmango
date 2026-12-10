@@ -198,6 +198,7 @@ npm run test:e2e         # Playwright against `vite preview` of the build (npx p
   ```
 
   Boxes are `[x, y, width, height]` in the sample's own pixels after EXIF rotation (what the app shows). Each `mustMask` box must come out at least 85 percent dark; each `mustStayVisible` box must stay within a small difference of the original; `pending*` entries are measured and logged (and flagged when they start passing) but not asserted, so known gaps can be tracked until fixed. `kind` picks the output folder (`photo` default, `document`); `maxSeconds` bounds the run (default 240).
+- **Local perturbation test** (`npm run test:local:perturb`, after a build; local only, not in CI). The same `test-samples/` ID documents, each also turned by 3 degrees either way, recompressed as JPEG at quality 60, shrunk to 0.7x, enlarged to 1.5x, cropped by 5%, dimmed (low contrast) and slanted (perspective). The variants are made in the browser and held in memory (nothing derived from the samples is written into the repository; the masked outputs go to `~/tempu/maskmango/perturb-out/`). It prints the share of expected regions masked per variant type and fails when a type drops under a guard set just under the current result. Skips itself when `test-samples/` is missing. The synthetic false-positive pages (`npm run fixtures:misfires`, checked by `tests/e2e/misfires.spec.ts`) are the CI counterpart.
 - **Screenshots**: `npm run build && npm run screenshots` rewrites `screenshots/` from the synthetic fixtures (ImageMagick, if installed, shrinks the PNGs).
 
 ## Deploy

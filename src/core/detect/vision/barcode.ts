@@ -94,16 +94,18 @@ export interface DetectBarcodeOptions {
    * adds the codes a decoder cannot read (blurred or tiny), including dense square patches without clear finders.
    */
   expectCode?: boolean;
+  /** The page was recognised as an ID document of any kind (card or passport): the position search is then less strict (see codeLocate.ts). */
+  idPage?: boolean;
 }
 
 /** QR codes and barcodes found by position alone (codeLocate.ts), grown by the quiet-zone padding. */
-export function locateOnPage(page: AnyCanvas, expectCode: boolean): BBox[] {
+export function locateOnPage(page: AnyCanvas, expectCode: boolean, idPage = false): BBox[] {
   const k = Math.min(1, 1600 / Math.max(page.width, page.height));
   const crop = cropRegion(page, { x: 0, y: 0, w: page.width, h: page.height, scale: k });
   try {
     const img = context2d(crop, { willReadFrequently: true }).getImageData(0, 0, crop.width, crop.height);
     const grey = lumaOf(img.data, img.width, img.height);
-    const found = locateCodes({ data: grey.data, width: grey.width, height: grey.height }, { fallback: expectCode });
+    const found = locateCodes({ data: grey.data, width: grey.width, height: grey.height }, { fallback: expectCode, idPage });
     const size = { width: page.width, height: page.height };
     return [...found.qr, ...found.bars]
       .map((b) => cornersToBox([{ x: b.x / k, y: b.y / k }, { x: (b.x + b.w) / k, y: (b.y + b.h) / k }], size))
@@ -125,7 +127,7 @@ export async function detectBarcodes(page: AnyCanvas, opts: DetectBarcodeOptions
     read = kind === 'native' ? await nativeReader() : await wasmReader();
   } catch (err) {
     // no decoder (no WebAssembly, model file missing): the position search still works
-    const located = opts.signal?.aborted ? [] : locateOnPage(page, !!opts.expectCode);
+    const located = opts.signal?.aborted ? [] : locateOnPage(page, !!opts.expectCode, !!opts.idPage);
     if (!located.length) throw err;
     return { boxes: mergeBoxes(located), engine: kind, located };
   }
@@ -149,10 +151,10 @@ export async function detectBarcodes(page: AnyCanvas, opts: DetectBarcodeOptions
       const decoded = mergeBoxes(boxes);
       // On a card more codes may sit beside the one that was read (front and back, two QR codes): add those found by position.
       if (!opts.expectCode) return { boxes: decoded, engine: kind };
-      const extra = locateOnPage(page, true).filter((b) => !decoded.some((d) => containment(d, b) > 0.4));
+      const extra = locateOnPage(page, true, true).filter((b) => !decoded.some((d) => containment(d, b) > 0.4));
       return { boxes: mergeBoxes([...decoded, ...extra]), engine: kind, located: extra };
     }
   }
-  const located = opts.signal?.aborted ? [] : locateOnPage(page, !!opts.expectCode);
+  const located = opts.signal?.aborted ? [] : locateOnPage(page, !!opts.expectCode, !!opts.idPage);
   return { boxes: mergeBoxes(located), engine: kind, located };
 }

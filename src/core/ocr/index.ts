@@ -8,7 +8,8 @@ import { canvasToBlob, context2d, createCanvas, releaseCanvas, type AnyCanvas } 
 import { CancelledError } from '../load/errors';
 import type { RawWord } from '../load/geometry';
 import { binariseRgba } from './binarise';
-import { enhanceForOcr } from './enhance';
+import { enhanceForOcr, normaliseContrast } from './enhance';
+import { estimateSkew, levelling, type Levelling } from './deskew';
 import { languageFile, languageString, sanitizeLanguages } from './languages';
 
 const base = import.meta.env.BASE_URL.replace(/\/$/, '');
@@ -107,6 +108,8 @@ export interface OcrPrepared {
   blob: Blob;
   /** OCR pixels per full-resolution pixel. */
   scale: number;
+  /** Set when the OCR copy was turned level: maps boxes on it back to the unturned copy (in OCR pixels of that copy). */
+  level?: Levelling;
 }
 
 /** Scale factor for OCR: reduce very large images, enlarge tiny ones (spec A3). */
@@ -125,6 +128,30 @@ export interface PrepareOptions {
   binarise?: boolean;
   /** Grey, stretched levels and sharpened edges (small soft pictures; see ocr/enhance.ts). */
   enhance?: boolean;
+  /** Grey with locally equalised contrast (shadows, faint or washed-out print; see ocr/enhance.ts). */
+  contrast?: boolean;
+  /** Degrees the text slopes down to the right (see ocr/deskew.ts): the OCR copy is turned level by this much. */
+  angle?: number;
+}
+
+/** Mean grey level along the four edges of RGBA pixels: what the corners of a turned copy are filled with. */
+function edgeGrey(d: Uint8ClampedArray, w: number, h: number): number {
+  let sum = 0;
+  let n = 0;
+  const at = (x: number, y: number) => {
+    const i = (y * w + x) * 4;
+    sum += (d[i] * 77 + d[i + 1] * 150 + d[i + 2] * 29) >> 8;
+    n++;
+  };
+  for (let x = 0; x < w; x++) {
+    at(x, 0);
+    at(x, h - 1);
+  }
+  for (let y = 1; y < h - 1; y++) {
+    at(0, y);
+    at(w - 1, y);
+  }
+  return n ? Math.round(sum / n) : 255;
 }
 
 /** Grayscale copy at OCR size, encoded as PNG (what Tesseract reads fastest). */
@@ -132,14 +159,35 @@ export async function prepareForOcr(source: AnyCanvas, options: PrepareOptions =
   const scale = options.scale ?? ocrScale(source.width, source.height);
   const w = Math.max(1, Math.round(source.width * scale));
   const h = Math.max(1, Math.round(source.height * scale));
-  const canvas = createCanvas(w, h);
-  const ctx = context2d(canvas, { willReadFrequently: true });
-  ctx.imageSmoothingEnabled = true;
-  ctx.imageSmoothingQuality = 'high';
-  ctx.drawImage(source, 0, 0, w, h);
-  const img = ctx.getImageData(0, 0, w, h);
+  let level: Levelling | undefined;
+  let canvas: AnyCanvas;
+  let ctx: ReturnType<typeof context2d>;
+  if (options.angle) {
+    // Turned level in one resampling step (scaling and turning together keep small print as sharp as it can be). The
+    // page's own edge colour fills the corners, so no black wedge looks like a border to OCR.
+    level = levelling(w, h, options.angle);
+    canvas = createCanvas(level.width, level.height);
+    ctx = context2d(canvas, { willReadFrequently: true });
+    const fill = pageEdgeGrey(source);
+    ctx.fillStyle = `rgb(${fill},${fill},${fill})`;
+    ctx.fillRect(0, 0, level.width, level.height);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.translate(level.width / 2, level.height / 2);
+    ctx.rotate((-options.angle * Math.PI) / 180);
+    ctx.drawImage(source, -w / 2, -h / 2, w, h);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+  } else {
+    canvas = createCanvas(w, h);
+    ctx = context2d(canvas, { willReadFrequently: true });
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(source, 0, 0, w, h);
+  }
+  const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
   if (options.binarise) binariseRgba(img.data);
-  else if (options.enhance) enhanceForOcr(img.data, w, h);
+  else if (options.contrast) normaliseContrast(img.data, canvas.width, canvas.height);
+  else if (options.enhance) enhanceForOcr(img.data, canvas.width, canvas.height);
   else {
     const d = img.data;
     for (let i = 0; i < d.length; i += 4) {
@@ -150,13 +198,48 @@ export async function prepareForOcr(source: AnyCanvas, options: PrepareOptions =
   ctx.putImageData(img, 0, 0);
   const blob = await canvasToBlob(canvas, 'image/png');
   releaseCanvas(canvas);
-  return { blob, scale };
+  return { blob, scale, level };
+}
+
+/** Mean grey along the edges of a picture, judged on a small copy. */
+function pageEdgeGrey(source: AnyCanvas): number {
+  const k = Math.min(1, 160 / Math.max(source.width, source.height));
+  const w = Math.max(2, Math.round(source.width * k));
+  const h = Math.max(2, Math.round(source.height * k));
+  const small = createCanvas(w, h);
+  try {
+    const c = context2d(small, { willReadFrequently: true });
+    c.drawImage(source, 0, 0, w, h);
+    return edgeGrey(c.getImageData(0, 0, w, h).data, w, h);
+  } finally {
+    releaseCanvas(small);
+  }
+}
+
+/** The angle the text of a picture slopes by (degrees, down to the right), judged on a reduced copy. 0 for a level page. */
+export async function skewOf(source: AnyCanvas): Promise<number> {
+  if (!config.ocr.deskew) return 0;
+  const k = Math.min(1, 900 / Math.max(source.width, source.height));
+  const w = Math.max(1, Math.round(source.width * k));
+  const h = Math.max(1, Math.round(source.height * k));
+  const small = createCanvas(w, h);
+  try {
+    const ctx = context2d(small, { willReadFrequently: true });
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(source, 0, 0, w, h);
+    const d = ctx.getImageData(0, 0, w, h).data;
+    const grey = new Uint8Array(w * h);
+    for (let i = 0, p = 0; i < grey.length; i++, p += 4) grey[i] = (d[p] * 77 + d[p + 1] * 150 + d[p + 2] * 29) >> 8;
+    return estimateSkew({ data: grey, width: w, height: h }).angle;
+  } finally {
+    releaseCanvas(small);
+  }
 }
 
 type RecognizeData = Awaited<ReturnType<TesseractWorker['recognize']>>['data'];
 
-/** Words of a Tesseract result as boxes in source pixels (`scale` OCR pixels per source pixel). */
-function wordsOf(data: RecognizeData, scale: number): RawWord[] {
+/** Words of a Tesseract result as boxes in source pixels (`scale` OCR pixels per source pixel; `level` when the copy was turned). */
+function wordsOf(data: RecognizeData, scale: number, level?: Levelling): RawWord[] {
   const out: RawWord[] = [];
   let line = 0;
   for (const block of data.blocks ?? []) {
@@ -166,7 +249,9 @@ function wordsOf(data: RecognizeData, scale: number): RawWord[] {
           const text = word.text.trim();
           if (!text) continue;
           const { x0, y0, x1, y1 } = word.bbox;
-          out.push({ text, conf: word.confidence, line, bbox: { x: x0 / scale, y: y0 / scale, w: (x1 - x0) / scale, h: (y1 - y0) / scale } });
+          const box = { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+          const b = level ? level.back(box) : box;
+          out.push({ text, conf: word.confidence, line, bbox: { x: b.x / scale, y: b.y / scale, w: b.w / scale, h: b.h / scale } });
         }
         line++;
       }
@@ -181,14 +266,14 @@ export interface PassOptions extends PrepareOptions {
 }
 
 export async function recognizePass(source: AnyCanvas, options: PassOptions, progress?: (fraction: number) => void): Promise<RawWord[]> {
-  const { blob, scale } = await prepareForOcr(source, options);
+  const { blob, scale, level } = await prepareForOcr(source, options);
   busy++;
   armIdleDispose();
   try {
     const w = await (options.languages ? getLangWorker() : getWorker());
     onProgress = progress ?? null;
     const { data } = await w.recognize(blob, {}, { blocks: true });
-    return wordsOf(data, scale);
+    return wordsOf(data, scale, level);
   } finally {
     onProgress = null;
     busy--;
@@ -197,30 +282,75 @@ export async function recognizePass(source: AnyCanvas, options: PassOptions, pro
 
 /** Recognise text on a full-resolution canvas (English); boxes come back in that canvas's pixel coordinates. */
 export async function recognize(source: AnyCanvas, progress?: (fraction: number) => void): Promise<RawWord[]> {
-  return recognizePass(source, {}, progress);
+  return recognizePass(source, { angle: await skewOf(source) }, progress);
 }
 
-/** Pictures with a long edge up to this are also read from an enlarged, sharpened copy (cards, screenshots, phone photos of cards). */
-const enhanceable = (width: number, height: number) => Math.max(width, height) <= config.ocr.enhance.maxLongEdge;
+/** Median height of the words OCR read with some confidence (source pixels); 0 when it read none. */
+export function medianWordHeight(words: RawWord[]): number {
+  const hs = words.filter((w) => (w.conf ?? 100) >= 40 && /[\p{L}\p{N}]{2,}/u.test(w.text)).map((w) => w.bbox.h).sort((a, b) => a - b);
+  return hs.length ? hs[Math.floor(hs.length / 2)] : 0;
+}
 
 /**
- * Reads a picture in up to three passes and returns each pass's words as a reading of their own (see
- * load/passes.ts): English alone; then, for a small picture, English from an enlarged and sharpened copy (small
- * soft cards lose numbers and labels in the plain pass); then, when document languages are chosen, English plus
- * those languages. Each reading is searched on its own and the findings are joined, so no pass can lose what
- * another found.
+ * How much to enlarge a picture for the extra readings. `main` is what small print always got (3x, within the size
+ * caps; never below the first pass's own scale for big pictures, and big scans stay at the reduced size). `fine`,
+ * when it is clearly more, is the enlargement that brings the words to `targetHeight` (Tesseract reads best there):
+ * very small print (a thumbnail of a card) is read at both, because neither size is the better one everywhere.
+ */
+export function extraScales(width: number, height: number, wordHeight: number): { main: number; fine: number | null } {
+  const e = config.ocr.enhance;
+  const long = Math.max(width, height);
+  const cap = Math.min(e.maxScale, e.maxPixels / long);
+  // very large scans: the extra readings are made at the size the first pass used
+  const floor = long > e.maxLongEdge ? Math.min(1, e.scanDownscaleTo / long) : 1;
+  const wanted = wordHeight > 0 ? e.targetHeight / wordHeight : 3;
+  // pictures within the standard size keep the 3x that has always been used (a smaller factor reads some cards worse); larger ones only as much as needed
+  const main = Math.max(floor, Math.min(cap, long <= e.fixedScaleUpTo ? 3 : Math.min(3, wanted)));
+  const fine = Math.max(floor, Math.min(cap, wanted));
+  return { main, fine: fine > main * 1.4 ? fine : null };
+}
+
+/**
+ * Reads a picture in several passes and returns each pass's words as a reading of their own (see load/passes.ts):
+ *  1. English alone at the standard size (the page turned level first when its text slopes);
+ *  2. for a document, English again from copies enlarged until the print is comfortably big: as it is, level-stretched
+ *     and sharpened, and with locally equalised contrast (small soft cards, phone photos and faint print lose numbers
+ *     and labels in the plain pass; each copy loses different ones), as long as the page's time budget lasts;
+ *  3. when document languages are chosen, English plus those languages.
+ * Each reading is searched on its own and the findings are joined, so no pass can lose what another found.
  */
 export async function recognizeReadings(source: AnyCanvas, options: { enhance?: boolean; progress?: (fraction: number) => void; passes?: PassOptions[] } = {}): Promise<RawWord[][]> {
-  const passes: PassOptions[] = [{}];
-  if (options.passes) passes.push(...options.passes);
-  else if (options.enhance !== false && enhanceable(source.width, source.height)) {
-    const e = config.ocr.enhance;
-    const scale = Math.min(e.scale, e.maxPixels / Math.max(source.width, source.height));
-    passes.push({ scale }, { enhance: true, scale });
-  }
-  if (extraLanguages.length) passes.push({ languages: true });
+  const started = Date.now();
+  const e = config.ocr.enhance;
+  const angle = await skewOf(source);
   const readings: RawWord[][] = [];
-  for (let i = 0; i < passes.length; i++) readings.push(await recognizePass(source, passes[i], (f) => options.progress?.((i + f) / passes.length)));
+  const total = () => 1 + (options.passes?.length ?? 5) + (extraLanguages.length ? 1 : 0);
+  const report = (i: number, f: number) => options.progress?.(Math.min(1, (i + f) / total()));
+  // The page is read as it is first (turning blurs small print, and Tesseract copes with a few degrees); when its text slopes, the
+  // turned copies come as extra readings, and each reading is searched on its own.
+  readings.push(await recognizePass(source, { angle: 0 }, (f) => report(0, f)));
+  let extras: PassOptions[] = [];
+  if (options.passes) extras = options.passes;
+  else if (options.enhance !== false) {
+    const long = Math.max(source.width, source.height);
+    // an everyday photo (big, little text) is not worth the time; a scan (big, a page of words) is
+    const isScan = long <= e.maxLongEdge || readings[0].length >= e.scanMinWords;
+    if (isScan) {
+      const { main: scale, fine } = extraScales(source.width, source.height, medianWordHeight(readings[0]));
+      const upscaled = scale > 1.25 * Math.min(1, ocrScale(source.width, source.height));
+      // (a crooked page: the turned copy at least once, as it is)
+      if (upscaled || angle !== 0) extras.push({ scale, angle });
+      extras.push({ enhance: true, scale, angle }, { contrast: true, scale, angle });
+      if (fine) extras.push({ enhance: true, scale: fine, angle }, { contrast: true, scale: fine, angle });
+    }
+  }
+  if (extraLanguages.length) extras.push({ languages: true, angle });
+  for (let i = 0; i < extras.length; i++) {
+    // The time budget stops the enhancement passes, never the chosen languages (the last pass).
+    const isLanguages = !!extras[i].languages;
+    if (!isLanguages && !options.passes && Date.now() - started > e.budgetMs) continue;
+    readings.push(await recognizePass(source, extras[i], (f) => report(i + 1, f)));
+  }
   return readings;
 }
 
@@ -258,11 +388,11 @@ export async function recognizeIndependent(
       const page = pages[i];
       const long = Math.max(page.width, page.height);
       const scale = Math.min(options.upscale, options.maxLongEdge / long);
-      const { blob, scale: used } = await prepareForOcr(page, { scale, binarise: options.binarise });
+      const { blob, scale: used, level } = await prepareForOcr(page, { scale, binarise: options.binarise, angle: await skewOf(page) });
       try {
         const { data } = await w.recognize(blob, {}, { blocks: true });
-        const readings = [wordsOf(data, used)];
-        if (w2) readings.push(wordsOf((await w2.recognize(blob, {}, { blocks: true })).data, used));
+        const readings = [wordsOf(data, used, level)];
+        if (w2) readings.push(wordsOf((await w2.recognize(blob, {}, { blocks: true })).data, used, level));
         out.push(readings);
       } catch (err) {
         if (signal?.aborted) throw new CancelledError();

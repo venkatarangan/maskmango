@@ -64,7 +64,7 @@ export async function detectVision(input: VisionInput): Promise<VisionResult> {
       const { detectBarcodes } = await import('./barcode');
       // a code is expected on an Aadhaar or PAN card (not a passport: its barcode is a 1D strip found without the square-patch search)
       const expectCode = input.docTypes.some((d) => d.startsWith('aadhaar') || d === 'pan');
-      qrBoxes = (await detectBarcodes(page, { signal, noUpscale: input.quick, expectCode })).boxes;
+      qrBoxes = (await detectBarcodes(page, { signal, noUpscale: input.quick, expectCode, idPage: input.docTypes.length > 0 })).boxes;
       if (enabled('qr')) out.push(...asFindings('qr', qrBoxes, 0.9));
       found.push({ category: 'qr', boxes: qrBoxes });
     } catch (err) {

@@ -1,0 +1,75 @@
+{
+  "file": "order.png",
+  "kind": "image",
+  "mime": "image/png",
+  "width": 1000,
+  "height": 700,
+  "note": "Synthetic page that is NOT an ID. \"allow\" lists the categories that may be masked (real personal data on it); anything else masked is a misfire. \"keep\" regions must stay readable.",
+  "allow": [],
+  "pii": [],
+  "keep": [
+    {
+      "label": "title",
+      "bbox": {
+        "x": 60,
+        "y": 59,
+        "w": 314,
+        "h": 38
+      }
+    },
+    {
+      "label": "placed",
+      "bbox": {
+        "x": 60,
+        "y": 134,
+        "w": 234,
+        "h": 27
+      }
+    },
+    {
+      "label": "fit",
+      "bbox": {
+        "x": 60,
+        "y": 175,
+        "w": 192,
+        "h": 27
+      }
+    },
+    {
+      "label": "number",
+      "bbox": {
+        "x": 60,
+        "y": 215,
+        "w": 316,
+        "h": 27
+      }
+    },
+    {
+      "label": "tracking",
+      "bbox": {
+        "x": 60,
+        "y": 256,
+        "w": 258,
+        "h": 27
+      }
+    },
+    {
+      "label": "delivery",
+      "bbox": {
+        "x": 60,
+        "y": 297,
+        "w": 213,
+        "h": 27
+      }
+    },
+    {
+      "label": "thanks",
+      "bbox": {
+        "x": 60,
+        "y": 338,
+        "w": 251,
+        "h": 27
+      }
+    }
+  ]
+}

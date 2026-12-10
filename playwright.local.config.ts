@@ -5,6 +5,7 @@ import { defineConfig, devices } from '@playwright/test';
 // The specs skip themselves when test-samples/ is missing.
 export default defineConfig({
   testDir: 'tests/e2e-local',
+  testIgnore: /perturb\.spec\.ts/, // the slow robustness run has its own command: npm run test:local:perturb
   timeout: 10 * 60_000,
   expect: { timeout: 30_000 },
   workers: 1, // the photos are big and the engines heavy; one at a time gives honest timings

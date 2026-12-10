@@ -49,6 +49,20 @@ export function normaliseWords(words: Word[]): Word[] {
   });
 }
 
+/** Dates as written on forms: 15/03/2018, 15-03-18, 15 03 2018, 15 Mar 2018, 15032018. */
+const DATE_FORMS = [
+  /(?<!\d)\d{1,2}\s*[/.\-]\s*\d{1,2}\s*[/.\-]\s*(?:19|20)?\d{2}(?!\d)/g,
+  /(?<!\d)(?:0[1-9]|[12]\d|3[01])\s(?:0[1-9]|1[0-2])\s(?:19|20)\d{2}(?!\d)/g,
+  /(?<!\d)\d{1,2}[ -](?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?[ -,]*(?:19|20)?\d{2}(?!\d)/gi,
+  /(?<!\d)(?:0[1-9]|[12]\d|3[01])(?:0[1-9]|1[0-2])(?:19|20)\d{2}(?!\d)/g,
+];
+/** Is this text only dates (and the little between them)? A phone number is not: libphonenumber reads "15/03/2018 14/03/2028" as one. */
+export function onlyDates(text: string): boolean {
+  let rest = text;
+  for (const re of DATE_FORMS) rest = rest.replace(re, ' ');
+  return rest !== text && (rest.match(/\d/g) ?? []).length < 6;
+}
+
 export function detect(rawWords: Word[], options: DetectOptions = {}): DetectResult {
   const words = normaliseWords(rawWords);
   const on = { ...defaultEnabled(), ...options.enabled } as Record<string, boolean>;
@@ -83,6 +97,8 @@ export function detect(rawWords: Word[], options: DetectOptions = {}): DetectRes
         for (const hit of rule.find(view.text, kind, ctx)) {
           if (!enabled(hit.category)) continue;
           const ids = wordsInRange(view, hit.start, hit.end).map((i) => line.words[i].id);
+          // a run of dates (issue and expiry dates side by side) is not a phone number, however many digits it has
+          if (hit.category === 'phone' && onlyDates(wordsInRange(view, hit.start, hit.end).map((i) => line.words[i].text).join(' '))) continue;
           if (ids.length) found.push({ category: hit.category, wordIds: ids, source: 'rule', confidence: hit.confidence });
         }
       }

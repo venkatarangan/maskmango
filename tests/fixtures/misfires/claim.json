@@ -1,0 +1,57 @@
+{
+  "file": "claim.png",
+  "kind": "image",
+  "mime": "image/png",
+  "width": 1000,
+  "height": 640,
+  "note": "Synthetic page that is NOT an ID. \"allow\" lists the categories that may be masked (real personal data on it); anything else masked is a misfire. \"keep\" regions must stay readable.",
+  "allow": [],
+  "pii": [],
+  "keep": [
+    {
+      "label": "title",
+      "bbox": {
+        "x": 60,
+        "y": 59,
+        "w": 329,
+        "h": 38
+      }
+    },
+    {
+      "label": "dos",
+      "bbox": {
+        "x": 60,
+        "y": 134,
+        "w": 185,
+        "h": 27
+      }
+    },
+    {
+      "label": "sex",
+      "bbox": {
+        "x": 60,
+        "y": 175,
+        "w": 75,
+        "h": 27
+      }
+    },
+    {
+      "label": "claim",
+      "bbox": {
+        "x": 60,
+        "y": 215,
+        "w": 275,
+        "h": 27
+      }
+    },
+    {
+      "label": "provider",
+      "bbox": {
+        "x": 60,
+        "y": 256,
+        "w": 378,
+        "h": 27
+      }
+    }
+  ]
+}

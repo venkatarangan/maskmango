@@ -1,0 +1,42 @@
+{
+  "file": "delivery.png",
+  "kind": "image",
+  "mime": "image/png",
+  "width": 1000,
+  "height": 640,
+  "note": "Synthetic page that is NOT an ID. \"allow\" lists the categories that may be masked (real personal data on it); anything else masked is a misfire. \"keep\" regions must stay readable.",
+  "allow": [
+    "address",
+    "name"
+  ],
+  "pii": [],
+  "keep": [
+    {
+      "label": "title",
+      "bbox": {
+        "x": 60,
+        "y": 59,
+        "w": 155,
+        "h": 38
+      }
+    },
+    {
+      "label": "tracking",
+      "bbox": {
+        "x": 60,
+        "y": 256,
+        "w": 291,
+        "h": 27
+      }
+    },
+    {
+      "label": "care",
+      "bbox": {
+        "x": 60,
+        "y": 297,
+        "w": 179,
+        "h": 27
+      }
+    }
+  ]
+}

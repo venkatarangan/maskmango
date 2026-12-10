@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.5.2 (December 2026)
+
+Fewer false alarms on ordinary pages, and sturdier reading of crooked, dim and soft pictures of ID cards.
+
+- Aadhaar front is no longer guessed from a bare 12-digit number, a date and "Gender". It now needs an Aadhaar word (Aadhaar, UIDAI, Unique Identification, enrolment, a Virtual ID line, the full "Government of India" without a tax header) with a birth label, or a number whose Verhoeff check digit is right together with a date, a gender word and a birth label. "DOS" (date of service) is never a birth label; "DOR" counts only next to a valid number. Surveys, claim sheets, clinic forms and order pages stay untouched.
+- PAN card: a PAN-shaped token with the words "Income Tax" is no longer enough (a payslip's date lines were taken for a date of birth). The card needs its own header (the department with "Govt. of India"), the "Permanent Account Number" label or e-PAN wording on a short page, or a very short page with the token and the tax header. The Aadhaar back needs an Aadhaar word or a valid number besides "C/O" and a PIN, so a delivery label with a tracking number is not one.
+- A table of numbers is no longer masked as a QR code: without a recognised ID card three finder patterns are needed (two only on an ID card), each finder must be a real ring (checked across the diagonals too), ruled lines with text are rejected, and the box may not cover more than a quarter of the page.
+- Passport machine-readable lines: a given name like INDIRA no longer masks "INDIA" (and does not grow into "REPUBLIC OF INDIA"), and the surname BARTH no longer masks "Birth" labels. Header and label words are never taken for a name; names of up to four letters must match exactly, longer ones with one look-alike edit and the same first letter.
+- Dates are not phone numbers: a run of issue and expiry dates is no longer masked as a phone number.
+- A mask taller than three line heights that is not an address, face, code or signature is dropped as a misread.
+- OCR of crooked, dim and soft pictures: the text angle is found (projection profile, minus 8 to plus 8 degrees) and a copy turned level is read as an extra reading, with word boxes mapped back to the unturned picture; documents up to 3000 px get the extra readings (plain, level-stretched and sharpened, and locally contrast-equalised), at 3x as before and, for very small print, also at the size that brings the words to 38 px. A page may spend 8 seconds on the extras; large scans are read at 2500 px. New `equaliseLocally` (CLAHE) image step. Combining readings no longer lets a one-pixel sliver (a rule read as a number) stand for a real word.
+- Measured on 72 perturbed copies of the eight real ID samples (62 expected regions each; before to after): turned +3 degrees 43 to 50, turned -3 degrees 46 to 48, JPEG quality 60 47 to 50, 0.7x 44 to 46, 1.5x 50 to 50, dimmed 53 to 53, cropped 5% 52 to 52, slanted 52 to 50, originals 60 to 60 (62 of 62 on the local real-sample test). Not yet reached: 56 of 62 for every type. Remaining gaps: faint ghost photos, QR codes on soft copies, the small second MRZ line of one passport, and a PAN date of birth that OCR cannot read on a slanted or shrunk card.
+- Tests: synthetic false-positive fixtures (`npm run fixtures:misfires`, end-to-end checks in `tests/e2e/misfires.spec.ts`), unit tests for each fix, and `npm run test:local:perturb`, a local-only run of the real ID samples turned, recompressed, shrunk, enlarged, cropped, dimmed and slanted.
+
 ## 0.5.1 (December 2026)
 
 Docs, About, screenshots. No change to detection or masking.

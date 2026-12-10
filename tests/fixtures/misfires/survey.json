@@ -1,0 +1,57 @@
+{
+  "file": "survey.png",
+  "kind": "image",
+  "mime": "image/png",
+  "width": 1000,
+  "height": 640,
+  "note": "Synthetic page that is NOT an ID. \"allow\" lists the categories that may be masked (real personal data on it); anything else masked is a misfire. \"keep\" regions must stay readable.",
+  "allow": [],
+  "pii": [],
+  "keep": [
+    {
+      "label": "title",
+      "bbox": {
+        "x": 60,
+        "y": 59,
+        "w": 484,
+        "h": 38
+      }
+    },
+    {
+      "label": "gender",
+      "bbox": {
+        "x": 60,
+        "y": 134,
+        "w": 145,
+        "h": 27
+      }
+    },
+    {
+      "label": "date",
+      "bbox": {
+        "x": 60,
+        "y": 175,
+        "w": 262,
+        "h": 27
+      }
+    },
+    {
+      "label": "order",
+      "bbox": {
+        "x": 60,
+        "y": 215,
+        "w": 263,
+        "h": 27
+      }
+    },
+    {
+      "label": "q",
+      "bbox": {
+        "x": 60,
+        "y": 256,
+        "w": 503,
+        "h": 27
+      }
+    }
+  ]
+}

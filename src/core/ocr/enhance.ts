@@ -73,3 +73,70 @@ export function enhanceForOcr(rgba: Uint8ClampedArray, width: number, height: nu
   stretchLevels(rgba, tuning.clip);
   sharpen(rgba, width, height, tuning.radius, tuning.amount);
 }
+
+/**
+ * Contrast-limited adaptive histogram equalisation on the grey channel (in place): the picture is cut into tiles,
+ * each tile's levels are spread over the full range (with the spread limited, so noise is not blown up), and every
+ * pixel takes a blend of the four nearest tiles' mappings. Faint print on a shadowed, washed-out or very dark photo
+ * of a card gets its contrast back where a single global stretch cannot.
+ */
+export function equaliseLocally(rgba: Uint8ClampedArray, width: number, height: number, tiles = 8, clipLimit = 3): void {
+  const tx = Math.max(1, Math.min(tiles, Math.floor(width / 24)));
+  const ty = Math.max(1, Math.min(tiles, Math.floor(height / 24)));
+  const tw = width / tx;
+  const th = height / ty;
+  const luts = new Uint8Array(tx * ty * 256);
+  const hist = new Uint32Array(256);
+  for (let j = 0; j < ty; j++) {
+    for (let i = 0; i < tx; i++) {
+      hist.fill(0);
+      const x0 = Math.floor(i * tw);
+      const x1 = Math.floor((i + 1) * tw);
+      const y0 = Math.floor(j * th);
+      const y1 = Math.floor((j + 1) * th);
+      for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) hist[rgba[(y * width + x) * 4]]++;
+      const n = Math.max(1, (x1 - x0) * (y1 - y0));
+      const limit = Math.max(1, Math.round((clipLimit * n) / 256));
+      let excess = 0;
+      for (let v = 0; v < 256; v++) {
+        if (hist[v] > limit) {
+          excess += hist[v] - limit;
+          hist[v] = limit;
+        }
+      }
+      const add = Math.floor(excess / 256);
+      let rest = excess - add * 256;
+      let acc = 0;
+      const base = (j * tx + i) * 256;
+      for (let v = 0; v < 256; v++) {
+        acc += hist[v] + add + (rest-- > 0 ? 1 : 0);
+        luts[base + v] = Math.min(255, Math.round((acc * 255) / n));
+      }
+    }
+  }
+  for (let y = 0; y < height; y++) {
+    const fy = Math.min(ty - 1, Math.max(0, (y + 0.5) / th - 0.5));
+    const j0 = Math.floor(fy);
+    const j1 = Math.min(ty - 1, j0 + 1);
+    const ay = fy - j0;
+    for (let x = 0; x < width; x++) {
+      const fx = Math.min(tx - 1, Math.max(0, (x + 0.5) / tw - 0.5));
+      const i0 = Math.floor(fx);
+      const i1 = Math.min(tx - 1, i0 + 1);
+      const ax = fx - i0;
+      const p = (y * width + x) * 4;
+      const v = rgba[p];
+      const top = luts[(j0 * tx + i0) * 256 + v] * (1 - ax) + luts[(j0 * tx + i1) * 256 + v] * ax;
+      const bottom = luts[(j1 * tx + i0) * 256 + v] * (1 - ax) + luts[(j1 * tx + i1) * 256 + v] * ax;
+      rgba[p] = rgba[p + 1] = rgba[p + 2] = Math.round(top * (1 - ay) + bottom * ay);
+    }
+  }
+}
+
+/** The contrast recipe: grey, levels stretched, locally equalised, lightly sharpened. */
+export function normaliseContrast(rgba: Uint8ClampedArray, width: number, height: number): void {
+  toGrey(rgba);
+  stretchLevels(rgba, 0.01);
+  equaliseLocally(rgba, width, height);
+  sharpen(rgba, width, height, 2, 0.6);
+}

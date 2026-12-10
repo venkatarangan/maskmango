@@ -126,3 +126,79 @@ describe('locateCodes: 1D barcodes', () => {
     expect(found.qr.length).toBe(0);
   });
 });
+
+// ---- tables, forms and the strictness of the position search (v0.5.2) ----
+
+/** 3x5 digit glyphs, drawn at `k` pixels per dot. */
+const GLYPHS = ['111101101101111', '010110010010111', '111001111100111', '111001111001111', '101101111001001', '111100111001111', '111100111101111', '111001001001001', '111101111101111', '111101111001111'];
+function digits(p: { px: Uint8Array; g: Grey }, x: number, y: number, text: string, k: number) {
+  [...text].forEach((ch, i) => {
+    const gl = GLYPHS[Number(ch)];
+    for (let r = 0; r < 5; r++) for (let c = 0; c < 3; c++) if (gl[r * 3 + c] === '1') rect(p, x + (i * 4 + c) * k, y + r * k, k, k, 25);
+  });
+}
+/** A ruled table of 4-5 digit numbers: `rows` x `cols` cells with 2-pixel rules. */
+function table(w: number, h: number, rows: number, cols: number, cw: number, rh: number, k: number) {
+  const p = page(w, h, 255);
+  let seed = 3;
+  const rnd = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
+  for (let r = 0; r <= rows; r++) rect(p, 60, 60 + r * rh, cols * cw + 2, 2, 0);
+  for (let c = 0; c <= cols; c++) rect(p, 60 + c * cw, 60, 2, rows * rh + 2, 0);
+  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) digits(p, 60 + c * cw + 8, 60 + r * rh + Math.round((rh - 5 * k) / 2), String(1000 + Math.floor(rnd() * 98999)), k);
+  return p;
+}
+/** Area-averaged reduction, as a browser does when it draws a big page on a smaller canvas. */
+function reduce(g: Grey, f: number): Grey {
+  const w = Math.round(g.width * f);
+  const h = Math.round(g.height * f);
+  const out = new Uint8Array(w * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    let s = 0;
+    let n = 0;
+    for (let yy = Math.floor(y / f); yy < Math.min(g.height, Math.ceil((y + 1) / f)); yy++) for (let xx = Math.floor(x / f); xx < Math.min(g.width, Math.ceil((x + 1) / f)); xx++) {
+      s += g.data[yy * g.width + xx] as number;
+      n++;
+    }
+    out[y * w + x] = s / Math.max(1, n);
+  }
+  return { data: out, width: w, height: h };
+}
+
+describe('locateCodes: a table is not a QR code', () => {
+  for (const [name, args] of [
+    ['40 x 8 cells, big digits', [1700, 2200, 40, 8, 200, 50, 5]],
+    ['40 x 8 cells', [1700, 2200, 40, 8, 200, 50, 4]],
+    ['dense 30 x 8', [1240, 1754, 30, 8, 140, 40, 2]],
+    ['wide 14 x 5', [1240, 1754, 14, 5, 230, 64, 4]],
+  ] as const) {
+    it(`finds no code in a ruled table of numbers (${name}), whether or not the page is reduced first`, () => {
+      const [w, h, rows, cols, cw, rh, k] = args as unknown as number[];
+      const p = table(w, h, rows, cols, cw, rh, k);
+      expect(locateCodes(p.g).qr).toEqual([]);
+      const reduced = reduce(p.g, 1600 / Math.max(p.g.width, p.g.height));
+      expect(locateCodes(reduced).qr).toEqual([]);
+      expect(locateCodes(reduced).bars).toEqual([]);
+      // on a recognised ID page the search is the lenient one: only the sizes are bounded there
+      for (const b of locateCodes(reduced, { idPage: true }).qr) expect(b.w * b.h).toBeLessThan(reduced.width * reduced.height * 0.6);
+    });
+  }
+  it('does not box a code-sized part of the page when two aligned squares are all there is, unless the page is an ID', () => {
+    // two finder-like squares side by side, no third one, and a module texture between them
+    const p = page(500, 400);
+    textBlock(p, 20, 20, 300, 6);
+    const code = qr(p, 250, 150, 4);
+    // knock out the third finder (top-left of the code)
+    rect(p, code.x - 2, code.y - 2, 7 * 4 + 6, 7 * 4 + 6, 255);
+    const strict = locateCodes(p.g).qr;
+    const lenient = locateCodes(p.g, { idPage: true }).qr;
+    expect(strict.length).toBeLessThanOrEqual(lenient.length);
+    expect(strict.every((b) => b.w * b.h < 500 * 400 * 0.25)).toBe(true);
+  });
+  it('still finds a real code with three finders on an ordinary page, tilted a little too', () => {
+    const p = page(520, 420);
+    textBlock(p, 20, 20, 300, 8);
+    const box = qr(p, 300, 190, 4);
+    expect(hits(locateCodes(p.g).qr, box)).toBe(true);
+    expect(hits(locateCodes(p.g, { idPage: true }).qr, box)).toBe(true);
+  });
+});

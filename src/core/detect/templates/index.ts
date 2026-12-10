@@ -16,6 +16,7 @@ import { fuzzyIncludes, ocrDistance, squashLoose } from '../fuzzy';
 import { numericForm, wordsInRange, type Line, type TextView } from '../text';
 import { tightWords } from '../boxes';
 import { matchTd3Line2 } from '../rules/mrz';
+import { verhoeffValid } from '../validators/verhoeff';
 
 /** Date-of-birth wordings in every supported language, as one alternation (spaces match any whitespace). */
 const REGIONAL_DOB = regionalLabels.flatMap((r) => r.fields.dob).map((w) => normaliseText(w).replace(/\s+/g, '\\s*')).join('|');
@@ -86,19 +87,27 @@ export interface PageFacts {
   has(...keywords: string[]): boolean;
   hasRegex(re: RegExp): boolean;
   mrz: boolean;
-  /** A 4-4-4 (or 12 contiguous) digit number. */
+  /** A 4-4-4 (or 12 contiguous) digit number: only evidence together with an Aadhaar keyword (any 12-digit order or tracking number looks like it). */
   number444: boolean;
+  /** A number written 4-4-4 (or 4-8) with a right Verhoeff check digit, or a specimen's placeholder: evidence on its own (about 1 in 10 for any other number). */
+  aadhaarNumber: boolean;
+  /** The same, also as one run of 12 digits. */
+  aadhaarNumberAny: boolean;
   date: boolean;
   gender: boolean;
   relationPin: boolean;
   /** A six-digit PIN code. */
   pin: boolean;
   panToken: boolean;
-  /** A word that reads like a date-of-birth label (DOB, DOR, D0B, Date of Birth ...). */
+  /** A word that reads like a date-of-birth label (DOB, D.O.B, D0B, Date of Birth, Year of Birth ...). Not DOR/DOS: those are other fields on other forms. */
   dobLabel: boolean;
+  /** Also DOR (a B read as R): counts next to an Aadhaar word or a valid card number, not alone. */
+  dobLabelLoose: boolean;
+  /** Number of text lines on the page: an ID card has a handful, a statement or payslip dozens. */
+  lineCount: number;
 }
 
-/** Does the line carry a 4-4-4 number: three consecutive 4-digit words, or one 12-digit word? */
+/** Does the line carry a 4-4-4 number: three consecutive 4-digit words, 4 + 8 digits, or one 12-digit word? */
 function hasNumber444(line: Line): boolean {
   const forms = line.words.map((w) => numericForm(w.text));
   for (let i = 0; i < forms.length; i++) {
@@ -109,10 +118,49 @@ function hasNumber444(line: Line): boolean {
   return false;
 }
 
+/** A placeholder specimen cards print instead of a number (0000 0000 0000, 1111 ..., 1234 5678 9012). */
+const placeholderNumber = (digits: string) => /^(\d)\1{11}$/.test(digits) || digits === '123456789012';
+
+/**
+ * Aadhaar-like numbers on a line: printed in groups (4-4-4 or 4-8) or as one run of 12 digits, with a right Verhoeff
+ * check digit or a specimen's placeholder. Grouped ones are the safer evidence (a bare 12-digit run is how order and
+ * tracking numbers print): `grouped` is what the back of a card needs, `any` what a front with a date, a gender word
+ * and a birth label needs.
+ */
+function aadhaarNumbersOn(line: Line): { grouped: boolean; any: boolean } {
+  const forms = line.words.map((w) => numericForm(w.text));
+  const ok = (digits: string) => /^\d{12}$/.test(digits) && (verhoeffValid(digits) || placeholderNumber(digits));
+  let grouped = false;
+  let any = false;
+  for (let i = 0; i < forms.length; i++) {
+    const f = forms[i];
+    if (f?.length === 12 && ok(f)) any = true;
+    if (f?.length === 12 && placeholderNumber(f)) grouped = true;
+    if (i + 2 < forms.length && f?.length === 4 && forms[i + 1]?.length === 4 && forms[i + 2]?.length === 4 && ok(f + forms[i + 1] + forms[i + 2])) grouped = any = true;
+    if (i + 1 < forms.length && f?.length === 4 && forms[i + 1]?.length === 8 && ok(f + forms[i + 1])) grouped = any = true;
+  }
+  return { grouped, any };
+}
+
 /** A line that carries a "Father's Name" label (or a word within an edit of Father / Fathers). */
 const fatherLabel = (text: string): boolean => /father|पिता/i.test(text) || text.split(/\s+/).some((t) => t.length >= 6 && ocrDistance(squashLoose(t), 'fathers') <= 1);
 
+/** DOB as OCR may read it (DOR, DOS, D0B ...): a label only on a page already known to be an ID card (DOS is "date of service" on a claim sheet). */
 const dobWordish = (text: string): boolean => text.split(/\s+/).some((t) => t.length <= 5 && /^d[.]?[o0][.]?[bsr8][.]?$/i.test(t.replace(/[:;,]+$/, '')));
+/** DOB or DOR (a B read as R): a label next to a valid card number. Never DOS: that is "date of service". */
+const dobNearly = (text: string): boolean => text.split(/\s+/).some((t) => t.length <= 6 && /^d[.]?[o0][.]?[br8][.]?$/i.test(t.replace(/[:;,]+$/, '')));
+/** DOB, D.O.B, D0B, DO8: the spellings that cannot be another field. */
+const dobStrict = (text: string): boolean => text.split(/\s+/).some((t) => t.length <= 6 && /^d[.]?[o0][.]?[b8][.]?$/i.test(t.replace(/[:;,]+$/, '')));
+
+/** A short garbled word right before a date ("TOR 07/11/1965"): a birth label OCR could not read. Never "DOS". Only used next to a valid card number. */
+const GARBLED_LABEL_BEFORE_DATE = /(?:^|\s)([\p{L}\d]{3})[:;.]?\s+\d{1,2}[/.\-]?\d{2}[/.\-]\d{4}/u;
+const labelBeforeDate = (lines: string[]): boolean =>
+  lines.some((l) => {
+    const m = GARBLED_LABEL_BEFORE_DATE.exec(l);
+    if (!m) return false;
+    const word = squashLoose(m[1]);
+    return !/^do?s$/i.test(m[1]) && ocrDistance(word, 'dob') <= 1.5;
+  });
 
 export function pageFacts(page: PageText, evidence: DocEvidence = {}): PageFacts {
   const lines = page.views.map((v) => v.text);
@@ -124,27 +172,53 @@ export function pageFacts(page: PageText, evidence: DocEvidence = {}): PageFacts
     hasRegex: (re) => re.test(text),
     mrz: evidence.mrz === true || /(?:^|\s)P\s*<\s*[A-Z<]{3}/.test(text) || lines.some((l) => l.length >= 40 && matchTd3Line2(l.replace(/\s+/g, '').toUpperCase()) !== null),
     number444: page.lines.some(hasNumber444),
+    aadhaarNumber: page.lines.some((l) => aadhaarNumbersOn(l).grouped),
+    aadhaarNumberAny: page.lines.some((l) => aadhaarNumbersOn(l).any),
     date: DATE_LIKE.test(text),
     gender: GENDER_WORD.test(text),
     relationPin: RELATION_PREFIX.test(text) && PIN6.test(text),
     pin: PIN6.test(text),
     panToken: PAN_TOKEN.test(text),
-    dobLabel: DOB_ANCHOR.test(text) || dobWordish(text) || fuzzyIncludes(text, 'date of birth') || lines.some((l) => l.split(/\s+/).some((t) => ocrDistance(squashLoose(t), 'dob') <= 0.5 && squashLoose(t).length === 3)),
+    dobLabel: DOB_ANCHOR.test(text) || dobStrict(text) || fuzzyIncludes(text, 'date of birth'),
+    dobLabelLoose: dobNearly(text) || labelBeforeDate(lines),
+    lineCount: lines.length,
   };
 }
 
-const AADHAAR_WORDS = (f: PageFacts) => f.hasRegex(/aadhaar|aadhar|आधार|unique\s+identification|uidai/i) || f.has('aadhaar', 'unique identification authority');
+const AADHAAR_WORDS = (f: PageFacts) => f.hasRegex(/aadhaar|aadhar|आधार|unique\s+identification|uidai|enrol+ment|(?<![\p{L}\d])vid\s*[:\-]?\s*\d|(?<![\p{L}\d])v[il1|][do0]\s*[:;\-]?\s*\d{4}\s?\d{4}\s?\d{4}/iu) || f.has('aadhaar', 'unique identification authority', 'enrolment');
 /** "Government of India" in full (Aadhaar, passport) and the "Govt. of India" abbreviation PAN cards print. */
 const GOV_FULL = (f: PageFacts) => f.hasRegex(/government\s+of\s+india|भारत\s*सरकार/i) || f.has('government of india');
 const GOV_INDIA = (f: PageFacts) => GOV_FULL(f) || f.hasRegex(/govt\.?\s+of\s+india/i);
 const TAX_HEADER = (f: PageFacts) => f.hasRegex(/tax\s*dep|income\s*tax|आयकर/i) || f.has('income tax department');
 const PERMANENT = (f: PageFacts) => f.hasRegex(/permanent\s*account/i) || f.has('permanent account number');
 const BIRTH_ANCHOR = (f: PageFacts) => f.hasRegex(DOB_ANCHOR) || f.dobLabel;
+/**
+ * A PAN card, not a payslip that mentions the tax and prints a PAN: the card's own header (the department AND
+ * "Govt. of India", which no payslip prints together), or the "Permanent Account Number" label / e-PAN wording on a
+ * short, card-like page. A PAN-shaped token and the words "Income Tax" alone are not evidence.
+ */
+const TAX_DEPARTMENT = (f: PageFacts) => f.hasRegex(/income\s*tax\s*dep|tax\s*department|आयकर\s*विभाग/i) || f.has('income tax department');
+const E_PAN = (f: PageFacts) => f.hasRegex(/\be-?\s?pan\b|electronic\s+permanent/i);
+const CARD_LIKE_LINES = 28;
+const SMALL_CARD_LINES = 16;
+const PAN_CARD = (f: PageFacts) =>
+  (TAX_DEPARTMENT(f) && GOV_INDIA(f)) ||
+  (E_PAN(f) && f.panToken) ||
+  ((PERMANENT(f) || f.hasRegex(/\bpan\s+card\b/i)) && (f.panToken || TAX_HEADER(f)) && f.lineCount <= CARD_LIKE_LINES) ||
+  // a card photographed too small to read its header: a PAN-shaped token and the tax words on a page of a few lines
+  (f.panToken && TAX_HEADER(f) && f.lineCount <= SMALL_CARD_LINES);
 
 export const templates: Template[] = [
   {
     id: 'aadhaar-front',
-    detect: (f) => ((AADHAAR_WORDS(f) || (GOV_FULL(f) && !TAX_HEADER(f))) && BIRTH_ANCHOR(f)) || (f.number444 && f.date && (f.gender || f.dobLabel)),
+    // Always an Aadhaar word (or the full "Government of India" without the tax header) with a birth label, or an
+    // Aadhaar word with a 12-digit number, a date and a gender or birth label, or - with no word at all - a number whose
+    // Verhoeff check digit is right together with a date, a gender word and a birth label. A bare 12-digit reference
+    // number, a date and "Gender: Male" is a survey or an order page, not an ID.
+    detect: (f) =>
+      ((AADHAAR_WORDS(f) || (GOV_FULL(f) && !TAX_HEADER(f))) && (BIRTH_ANCHOR(f) || f.dobLabelLoose)) ||
+      (AADHAAR_WORDS(f) && f.number444 && f.date && (f.gender || f.dobLabel || f.dobLabelLoose)) ||
+      (f.aadhaarNumberAny && f.date && f.gender && (f.dobLabel || f.dobLabelLoose)),
     boilerplate: GOV,
     rules: [
       { kind: 'above', anchor: (t) => DOB_ANCHOR.test(t) || dobWordish(t), category: 'name', maxLines: 2 },
@@ -157,13 +231,18 @@ export const templates: Template[] = [
   },
   {
     id: 'aadhaar-back',
-    detect: (f) => (AADHAAR_WORDS(f) && (f.hasRegex(/\baddress\b|पता/i) || f.relationPin || f.hasRegex(RELATION_PREFIX))) || (f.relationPin && f.number444) || (f.number444 && f.pin && f.has('address')),
+    // A 12-digit tracking number on a delivery label with "C/O" and a PIN is not the back of an Aadhaar: an Aadhaar word or a number with a valid check digit is needed.
+    detect: (f) =>
+      (AADHAAR_WORDS(f) && (f.hasRegex(/\baddress\b|पता/i) || f.relationPin || f.hasRegex(RELATION_PREFIX))) ||
+      (GOV_FULL(f) && f.relationPin && f.number444) ||
+      (f.relationPin && f.aadhaarNumber) ||
+      (f.aadhaarNumber && f.pin && f.has('address')),
     boilerplate: GOV,
     rules: [{ kind: 'addressFrom', start: RELATION_PREFIX }],
   },
   {
     id: 'pan',
-    detect: (f) => (TAX_HEADER(f) && (PERMANENT(f) || f.hasRegex(/\bpan\b/i) || GOV_INDIA(f))) || (f.panToken && (TAX_HEADER(f) || PERMANENT(f))),
+    detect: (f) => PAN_CARD(f),
     boilerplate: GOV,
     rules: [
       // Old layout: no labels, name then father's name directly under the header.
@@ -219,12 +298,16 @@ export function detectDocTypesAcross(pages: PageText[], evidence: DocEvidence = 
     hasRegex: (re) => all.some((f) => f.hasRegex(re)),
     mrz: some((f) => f.mrz),
     number444: some((f) => f.number444),
+    aadhaarNumber: some((f) => f.aadhaarNumber),
+    aadhaarNumberAny: some((f) => f.aadhaarNumberAny),
     date: some((f) => f.date),
     gender: some((f) => f.gender),
     relationPin: some((f) => f.relationPin),
     pin: some((f) => f.pin),
     panToken: some((f) => f.panToken),
     dobLabel: some((f) => f.dobLabel),
+    dobLabelLoose: some((f) => f.dobLabelLoose),
+    lineCount: Math.max(0, ...all.map((f) => f.lineCount)),
   };
   return docTypesOf(merged);
 }
@@ -239,6 +322,18 @@ function eligibleNameLine(idx: LabelIndex, li: number, t: Template): boolean {
   const text = solid.map((w) => w.text).join(' ');
   if (/\d/.test(text) || letters(text) < 3) return false;
   if (t.boilerplate.test(text) || FIELD_LABELS.test(text)) return false;
+  // On a PAN card (whose title and header sit right above the name) a name is read with some confidence and is made of letters:
+  // a reading that could not make out a line (the title, a hologram, a label) gives short, low-confidence fragments with stray
+  // marks, and must not take them for the name. On an Aadhaar front the line above the English name is the regional-script
+  // one, which OCR can only read as fragments like these, and is exactly what must be masked.
+  if (t.id === 'pan') {
+    const confs = solid.map((w) => w.conf ?? 100).sort((a, b) => a - b);
+    if (confs[Math.floor(confs.length / 2)] < 55) return false;
+    const compact = text.replace(/\s+/g, '');
+    if (letters(compact) < compact.length * 0.85 || !solid.some((w) => letters(w.text) >= 3)) return false;
+  }
+  // the title of a PAN card ("e-Permanent Account Number Card", as OCR garbles it) sits right above the name
+  if (t.id === 'pan' && (fuzzyIncludes(text, 'permanent account number') || fuzzyIncludes(text, 'account number card'))) return false;
   return !idx.labels[li].some((o: LabelOcc) => o.def.kind !== 'hint' && o.firstWord === 0 && o.lastWord === idx.lines[li].words.length - 1);
 }
 

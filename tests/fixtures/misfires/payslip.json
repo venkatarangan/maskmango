@@ -1,0 +1,205 @@
+{
+  "file": "payslip.png",
+  "kind": "image",
+  "mime": "image/png",
+  "width": 1000,
+  "height": 1250,
+  "note": "Synthetic page that is NOT an ID. \"allow\" lists the categories that may be masked (real personal data on it); anything else masked is a misfire. \"keep\" regions must stay readable.",
+  "allow": [
+    "pan"
+  ],
+  "pii": [
+    {
+      "category": "pan",
+      "text": "ABCPE1234F",
+      "bbox": {
+        "x": 233,
+        "y": 215,
+        "w": 149,
+        "h": 27
+      }
+    }
+  ],
+  "keep": [
+    {
+      "label": "title",
+      "bbox": {
+        "x": 60,
+        "y": 59,
+        "w": 491,
+        "h": 38
+      }
+    },
+    {
+      "label": "period",
+      "bbox": {
+        "x": 60,
+        "y": 134,
+        "w": 245,
+        "h": 27
+      }
+    },
+    {
+      "label": "code",
+      "bbox": {
+        "x": 60,
+        "y": 175,
+        "w": 242,
+        "h": 27
+      }
+    },
+    {
+      "label": "pan-label",
+      "bbox": {
+        "x": 60,
+        "y": 215,
+        "w": 168,
+        "h": 27
+      }
+    },
+    {
+      "label": "dept",
+      "bbox": {
+        "x": 60,
+        "y": 256,
+        "w": 224,
+        "h": 27
+      }
+    },
+    {
+      "label": "basic",
+      "bbox": {
+        "x": 60,
+        "y": 297,
+        "w": 498,
+        "h": 27
+      }
+    },
+    {
+      "label": "pf",
+      "bbox": {
+        "x": 60,
+        "y": 338,
+        "w": 459,
+        "h": 27
+      }
+    },
+    {
+      "label": "tax",
+      "bbox": {
+        "x": 60,
+        "y": 379,
+        "w": 400,
+        "h": 27
+      }
+    },
+    {
+      "label": "net",
+      "bbox": {
+        "x": 60,
+        "y": 419,
+        "w": 163,
+        "h": 27
+      }
+    },
+    {
+      "label": "paydate-label",
+      "bbox": {
+        "x": 60,
+        "y": 460,
+        "w": 95,
+        "h": 27
+      }
+    },
+    {
+      "label": "paydate",
+      "bbox": {
+        "x": 60,
+        "y": 501,
+        "w": 120,
+        "h": 27
+      }
+    },
+    {
+      "label": "gen-label",
+      "bbox": {
+        "x": 60,
+        "y": 542,
+        "w": 147,
+        "h": 27
+      }
+    },
+    {
+      "label": "gen",
+      "bbox": {
+        "x": 60,
+        "y": 583,
+        "w": 120,
+        "h": 27
+      }
+    },
+    {
+      "label": "note1",
+      "bbox": {
+        "x": 60,
+        "y": 623,
+        "w": 392,
+        "h": 27
+      }
+    },
+    {
+      "label": "note2",
+      "bbox": {
+        "x": 60,
+        "y": 664,
+        "w": 319,
+        "h": 27
+      }
+    },
+    {
+      "label": "office",
+      "bbox": {
+        "x": 60,
+        "y": 705,
+        "w": 419,
+        "h": 27
+      }
+    },
+    {
+      "label": "act",
+      "bbox": {
+        "x": 60,
+        "y": 746,
+        "w": 374,
+        "h": 27
+      }
+    },
+    {
+      "label": "decl",
+      "bbox": {
+        "x": 60,
+        "y": 787,
+        "w": 309,
+        "h": 27
+      }
+    },
+    {
+      "label": "page",
+      "bbox": {
+        "x": 60,
+        "y": 827,
+        "w": 123,
+        "h": 27
+      }
+    },
+    {
+      "label": "conf",
+      "bbox": {
+        "x": 60,
+        "y": 868,
+        "w": 127,
+        "h": 27
+      }
+    }
+  ]
+}

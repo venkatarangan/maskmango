@@ -41,7 +41,9 @@ export function combineReadings(readings: Word[][]): { words: Word[]; readings: 
       }
       // The same word read again maps onto the page's word, unless this reading's box is clearly the tighter one (a
       // word box inflated by noise would mask a neighbour): then the new box is kept too.
-      if (best && !(key(best.text) === key(w.text) && w.bbox.h < best.bbox.h * 0.7)) {
+      // ...and not when the page's word is a sliver next to this one (a rule read as a number, a few pixels tall): the new box is the word.
+      const sliver = best !== null && best.bbox.h < w.bbox.h * 0.4;
+      if (best && !sliver && !(key(best.text) === key(w.text) && w.bbox.h < best.bbox.h * 0.7)) {
         out[k].toPage.set(w.id, best.id);
         // ...and a clearly better reading of the same spot replaces the text the page shows for it (junk read from a number)
         if ((w.conf ?? 100) >= (best.conf ?? 100) + 15 && key(w.text).length >= 2) {

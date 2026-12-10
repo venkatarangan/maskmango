@@ -242,6 +242,9 @@ export function panDateLine(input: LayoutInput): Finding[] {
   const x1 = Math.min(input.page.width, father.x + Math.max(father.w * 0.6, h * 9));
   if (x1 - x0 < h * 3 || bottom - top < h * 2) return [];
   const lines = inkLines(input.ink, { x: x0, y: top, w: x1 - x0, h: bottom - top }, { minRowShare: config.vision.layout.minInkRowShare, minHeight: h * 0.4, maxHeight: h * 2.2, gap: h * 0.18 });
+  // The label is the first ink line, the date the second. When a (re)reading cleared the label's ink as a confident
+  // word, the one line left is the date if it sits well below the father's name (the label is right under it).
+  if (lines.length === 1 && lines[0].y - (father.y + father.h) >= h * 1.7) return [{ category: 'dob', bbox: lines[0], source: 'template', confidence: 0.45 }];
   if (lines.length < 2) return [];
   const date = lines[1];
   return [{ category: 'dob', bbox: date, source: 'template', confidence: 0.5 }];

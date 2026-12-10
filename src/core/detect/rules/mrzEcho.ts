@@ -4,15 +4,43 @@
 // error, and the finding categories come from the MRZ field. Pure; works on the page's lines.
 import type { Finding, Word } from '../types';
 import type { Line } from '../text';
-import { levenshtein, ocrDistance } from '../fuzzy';
+import { levenshtein, ocrDistance, substitutionCost } from '../fuzzy';
 import type { MrzData } from './mrz';
 
 const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
 
 const lettersOf = (t: string) => t.toUpperCase().replace(/[^\p{L}]/gu, '');
 
-/** How far a word may be from an MRZ name token: look-alike swaps only for short names, one edit for longer. */
-const nameTolerance = (len: number) => (len <= 4 ? 0.5 : 1);
+/**
+ * Words that are the printing of a document, not a person: field labels, header words, countries, and the little
+ * words between them. A name look-alike among them (INDIRA / INDIA, BARTH / BIRTH) is never the person, and a
+ * header phrase ("REPUBLIC OF INDIA") is never part of a name however capital its letters are.
+ */
+const HEADER_WORDS = new Set(
+  (
+    'REPUBLIC OF INDIA INDIAN PASSPORT PASSEPORT PASAPORTE TYPE CODE COUNTRY SURNAME SUR NOM APELLIDOS GIVEN NAME NAMES PRENOMS NOMBRES SEX SEXE GENDER MALE FEMALE ' +
+    'NATIONALITY NATIONALITE NACIONALIDAD DATE BIRTH NAISSANCE NACIMIENTO PLACE LIEU LUGAR ISSUE ISSUED DELIVRE EXPIRY EXPIRATION EXPIRES VALID AUTHORITY AUTORITE ' +
+    'HOLDER SIGNATURE FATHER MOTHER SPOUSE LEGAL GUARDIAN OLD NEW FILE NO NUMBER NUM ADDRESS PIN CITIZEN CITIZENSHIP PERSONAL NATIONAL IDENTITY CARD ' +
+    'DRIVING LICENCE LICENSE GOVERNMENT GOVT MINISTRY EXTERNAL AFFAIRS REGIONAL OFFICE UNITED STATES AMERICA KINGDOM GREAT BRITAIN NORTHERN IRELAND CANADA AUSTRALIA ' +
+    'OF THE AND FOR FROM WITH PAGE MACHINE READABLE ZONE DOB DOI DOE POB ' +
+    'MR MRS MS DR'
+  ).split(' '),
+);
+
+const isHeaderWord = (t: string) => HEADER_WORDS.has(t.toUpperCase().replace(/[^\p{L}]/gu, ''));
+
+/**
+ * Is `word` (letters and digits, upper case) the MRZ name token as OCR may have read it? A name of up to four
+ * letters must be exact; a longer one may be one edit away (look-alike swaps are cheap) if it starts with the same
+ * letter, so a short name cannot match another word and an unrelated word cannot match by length alone.
+ */
+function nameMatches(word: string, token: string): boolean {
+  if (word === token) return true;
+  if (token.length <= 4) return false;
+  if (Math.abs(word.length - token.length) > 1) return false;
+  if (substitutionCost(word[0], token[0]) > 0.5) return false;
+  return ocrDistance(word, token) <= 1;
+}
 
 /** Digits of a text as OCR may have misread them: look-alike letters turned into digits, everything else dropped. */
 function digitsLoosely(t: string): string {
@@ -103,7 +131,8 @@ export function mrzEcho(lines: Line[], data: MrzData[], enabled: (category: stri
         // letters, plus up to two digits OCR may have read for look-alike letters (ER1KSSON)
         const l = w.text.toUpperCase().replace(/[^A-Z0-9]/g, '');
         if (l.length < 3 || (l.match(/\d/g) ?? []).length > 2 || lettersOf(w.text).length < 3) return false;
-        for (const t of nameTokens) if (Math.abs(l.length - t.length) <= 1 && ocrDistance(l, t) <= nameTolerance(t.length)) return true;
+        if (isHeaderWord(w.text)) return false;
+        for (const t of nameTokens) if (nameMatches(l, t)) return true;
         return false;
       });
       const gapMax = Math.max(8, line.height * 1.5);
@@ -111,8 +140,8 @@ export function mrzEcho(lines: Line[], data: MrzData[], enabled: (category: stri
         if (!hit[i]) continue;
         let a = i;
         let b = i;
-        while (a > 0 && isCapsWord(words[a - 1]) && !claimed.has(a - 1) && words[a].bbox.x - (words[a - 1].bbox.x + words[a - 1].bbox.w) <= gapMax) a--;
-        while (b < words.length - 1 && isCapsWord(words[b + 1]) && !claimed.has(b + 1) && words[b + 1].bbox.x - (words[b].bbox.x + words[b].bbox.w) <= gapMax) b++;
+        while (a > 0 && isCapsWord(words[a - 1]) && !isHeaderWord(words[a - 1].text) && !claimed.has(a - 1) && words[a].bbox.x - (words[a - 1].bbox.x + words[a - 1].bbox.w) <= gapMax) a--;
+        while (b < words.length - 1 && isCapsWord(words[b + 1]) && !isHeaderWord(words[b + 1].text) && !claimed.has(b + 1) && words[b + 1].bbox.x - (words[b].bbox.x + words[b].bbox.w) <= gapMax) b++;
         for (let k = a; k <= b; k++) claimed.add(k);
         i = b;
         findings.push({ category: 'name', wordIds: words.slice(a, b + 1).map((w) => w.id), source: 'rule', confidence: 0.8 });

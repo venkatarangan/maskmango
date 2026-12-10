@@ -25,6 +25,12 @@ export interface CodeBoxes {
 export interface LocateOptions {
   /** Also look for dense two-tone square patches (only where a code is expected: on a recognised ID). */
   fallback?: boolean;
+  /**
+   * The page is a recognised ID card or passport page. Only there two finder squares are enough to place a code, the
+   * finders are not checked along the diagonals, and a code may take up to 60% of the page. Anywhere else (a table of
+   * numbers, a form) three finders that pass every check are needed, and no code is bigger than a quarter of the page.
+   */
+  idPage?: boolean;
   /** Longest side the work is done at; larger pages are reduced first. */
   workLongEdge?: number;
 }
@@ -138,7 +144,12 @@ function crossCheck(bin: Uint8Array, w: number, h: number, x: number, y: number,
   return m ? { m, centre: (down - up) / 2 } : null;
 }
 
-export function findFinders(bin: Uint8Array, w: number, h: number): Finder[] {
+/**
+ * `rings`: also cut the square along both diagonals, which must read 1:1:3:1:1 as well. Concentric rings do (a line
+ * through the centre of nested squares meets every ring at the same factor); the crossing of a table's ruling and the
+ * digits in its cells, or the "O" of a headline, read right along the axes by luck and not along the diagonals.
+ */
+export function findFinders(bin: Uint8Array, w: number, h: number, rings = false): Finder[] {
   const found: Finder[] = [];
   for (let y = 0; y < h; y++) {
     // run-length encode the row
@@ -165,6 +176,12 @@ export function findFinders(bin: Uint8Array, w: number, h: number): Finder[] {
       if (!hz) continue;
       const mm = (m + v.m + hz.m) / 3;
       if (Math.abs(v.m - hz.m) > mm * 0.6) continue;
+      if (rings) {
+        const d1 = crossCheck(bin, w, h, Math.round(cx + hz.centre), cy, 1, 1);
+        const d2 = d1 && crossCheck(bin, w, h, Math.round(cx + hz.centre), cy, 1, -1);
+        // a diagonal step is 1.41 pixels long: its module is 1.41 times the size in diagonal steps' worth of pixels
+        if (!d1 || !d2 || Math.abs(d1.m * Math.SQRT2 - mm) > mm * 0.7 || Math.abs(d2.m * Math.SQRT2 - mm) > mm * 0.7) continue;
+      }
       found.push({ x: cx + hz.centre, y: cy, m: mm });
     }
   }
@@ -199,7 +216,42 @@ export function transitionDensity(bin: Uint8Array, w: number, h: number, b: BBox
   return n ? t / n : 0;
 }
 
-export function qrBoxesFromFinders(f: Finder[], bin: Uint8Array, w: number, h: number, grey?: Grey): BBox[] {
+/** Is there a dark run in the box (not near a finder size) that is far longer than any run of a code's modules? Ruled lines are. */
+export function hasRuling(bin: Uint8Array, w: number, h: number, b: BBox, m: number): boolean {
+  const x0 = Math.max(0, Math.floor(b.x));
+  const y0 = Math.max(0, Math.floor(b.y));
+  const x1 = Math.min(w, Math.ceil(b.x + b.w));
+  const y1 = Math.min(h, Math.ceil(b.y + b.h));
+  const limit = Math.max(12 * m, 14); // 7 modules is the widest dark run of a QR's own patterns; data runs are shorter
+  let long = 0;
+  const lines = Math.max(1, (y1 - y0) * 0.04);
+  for (let y = y0; y < y1; y++) {
+    let run = 0;
+    for (let x = x0; x < x1; x++) {
+      run = bin[y * w + x] ? run + 1 : 0;
+      if (run > limit) {
+        long++;
+        break;
+      }
+    }
+  }
+  if (long > lines) return true;
+  const cols = Math.max(1, (x1 - x0) * 0.04);
+  long = 0;
+  for (let x = x0; x < x1; x++) {
+    let run = 0;
+    for (let y = y0; y < y1; y++) {
+      run = bin[y * w + x] ? run + 1 : 0;
+      if (run > limit) {
+        long++;
+        break;
+      }
+    }
+  }
+  return long > cols;
+}
+
+export function qrBoxesFromFinders(f: Finder[], bin: Uint8Array, w: number, h: number, grey?: Grey, opts: { idPage?: boolean } = {}): BBox[] {
   const out: BBox[] = [];
   const scored: { box: BBox; score: number }[] = [];
   const cands = f.slice(0, 40);
@@ -239,14 +291,16 @@ export function qrBoxesFromFinders(f: Finder[], bin: Uint8Array, w: number, h: n
           // a code is dense in transitions all over; a coincidence of finder-like marks is mostly white
           const dens = transitionDensity(bin, w, h, box);
           if (dens < 0.3 / m || (grey && (!toneIsBinary(grey, box) || hasQuietZone(grey, box) < 2))) continue;
+          if (!opts.idPage && hasRuling(bin, w, h, box, m)) continue;
           scored.push({ box, score: dens * (1 - Math.abs(dp - dq) / Math.max(dp, dq)) });
           used.add(i).add(j).add(k);
         }
       }
     }
   }
-  // two finders on one row or column: the code is the square on one side of them (the side with more modules)
-  for (let i = 0; i < cands.length; i++) {
+  // two finders on one row or column: the code is the square on one side of them (the side with more modules).
+  // Only on a recognised ID page: anywhere else two aligned squares are too easy to find (a table, a form's boxes).
+  for (let i = 0; opts.idPage && i < cands.length; i++) {
     for (let j = i + 1; j < cands.length; j++) {
       if (used.has(i) && used.has(j)) continue;
       const A = cands[i];
@@ -625,7 +679,7 @@ export function locateCodes(grey: Grey, opts: LocateOptions = {}): CodeBoxes {
     const win = Math.max(15, Math.round(Math.min(g.width, g.height) / 6));
     for (const bias of [8, 20]) {
       const bin = binarise(g, win, bias);
-      const found = qrBoxesFromFinders(findFinders(bin, g.width, g.height), bin, g.width, g.height, g);
+      const found = qrBoxesFromFinders(findFinders(bin, g.width, g.height, !opts.idPage), bin, g.width, g.height, g, { idPage: opts.idPage });
       qr.push(...found.map((b) => ({ x: b.x / (s * k0), y: b.y / (s * k0), w: b.w / (s * k0), h: b.h / (s * k0) })));
       if (found.length) break;
     }
@@ -642,7 +696,7 @@ export function locateCodes(grey: Grey, opts: LocateOptions = {}): CodeBoxes {
     const y0 = Math.max(0, b.y);
     return { x: x0, y: y0, w: Math.min(grey.width, b.x + b.w) - x0, h: Math.min(grey.height, b.y + b.h) - y0 };
   };
-  const sane = (b: BBox) => b.w > 8 && b.h > 8 && area(b) < grey.width * grey.height * 0.6;
+  const sane = (b: BBox) => b.w > 8 && b.h > 8 && area(b) < grey.width * grey.height * (opts.idPage ? 0.6 : 0.25);
   const barsOut = merge(bars.map(clip).filter(sane)).filter((b) => !qrBoxes.some((q) => intersection(q, b) > area(b) * 0.5));
   return { qr: qrBoxes.map(clip).filter(sane), bars: barsOut };
 }

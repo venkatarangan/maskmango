@@ -23,9 +23,16 @@ export const config = {
     downscaleTo: 2500, // ...to about this
     upscaleBelow: 1000, // long edge in px: smaller images are enlarged for OCR...
     upscaleFactor: 2, // ...by this much
-    // Small pictures (cards, screenshots, phone photos of cards) are read a second time from an enlarged, level-stretched and
-    // sharpened copy, and the words of both reads are joined. Pictures with a long edge above maxLongEdge are not (one pass is enough).
-    enhance: { maxLongEdge: 1400, scale: 3, maxPixels: 2800 },
+    // Extra readings. Documents are read again from enlarged (when the print is small), level-stretched and sharpened
+    // copies, a locally contrast-equalised copy, and the words of all reads are joined: each fixes what another loses.
+    // `fixedScaleUpTo`: pictures up to this long edge are always enlarged by 3 (within maxPixels) for the extra reads, whatever their print size.
+    // `maxLongEdge`: pictures larger than this get the extra reads only when the first read found a page of text
+    // (a scan), not for an everyday photo. `targetHeight`: the print is enlarged until its words are about this tall
+    // (OCR pixels; Tesseract reads best near this). `maxScale` / `maxPixels`: how far, and how big a copy may get.
+    // `budgetMs`: no further extra read is started once this much time has gone into the page.
+    enhance: { maxLongEdge: 3000, fixedScaleUpTo: 1400, targetHeight: 38, maxScale: 6, maxPixels: 2800, budgetMs: 8000, scanMinWords: 60, scanDownscaleTo: 2500 },
+    // A page whose text slopes (0.3 to 8 degrees) is also read from a copy turned level: the OCR copy only, never the output, and the word boxes are mapped back.
+    deskew: true,
     // A PDF page is OCRed too when its text layer is nearly empty or a large picture covers the page.
     pdfMinTextChars: 30,
     pdfLargeImageAreaRatio: 0.25,

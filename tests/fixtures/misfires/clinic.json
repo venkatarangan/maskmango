@@ -1,0 +1,79 @@
+{
+  "file": "clinic.png",
+  "kind": "image",
+  "mime": "image/png",
+  "width": 1000,
+  "height": 700,
+  "note": "Synthetic page that is NOT an ID. \"allow\" lists the categories that may be masked (real personal data on it); anything else masked is a misfire. \"keep\" regions must stay readable.",
+  "allow": [
+    "dob"
+  ],
+  "pii": [
+    {
+      "category": "dob",
+      "text": "01/01/1990",
+      "bbox": {
+        "x": 207,
+        "y": 175,
+        "w": 120,
+        "h": 27
+      }
+    }
+  ],
+  "keep": [
+    {
+      "label": "title",
+      "bbox": {
+        "x": 60,
+        "y": 59,
+        "w": 344,
+        "h": 38
+      }
+    },
+    {
+      "label": "form",
+      "bbox": {
+        "x": 60,
+        "y": 134,
+        "w": 272,
+        "h": 27
+      }
+    },
+    {
+      "label": "dob-label",
+      "bbox": {
+        "x": 60,
+        "y": 175,
+        "w": 140,
+        "h": 27
+      }
+    },
+    {
+      "label": "gender",
+      "bbox": {
+        "x": 60,
+        "y": 215,
+        "w": 145,
+        "h": 27
+      }
+    },
+    {
+      "label": "visit",
+      "bbox": {
+        "x": 60,
+        "y": 256,
+        "w": 205,
+        "h": 27
+      }
+    },
+    {
+      "label": "appt",
+      "bbox": {
+        "x": 60,
+        "y": 297,
+        "w": 315,
+        "h": 27
+      }
+    }
+  ]
+}
