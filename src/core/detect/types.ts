@@ -42,6 +42,8 @@ export interface Finding {
   snapped?: BBox[];
   /** What part of a document the finding is, when that matters beyond its category: 'mrz' for the machine-readable lines of a passport. */
   field?: 'mrz';
+  /** A box (`bbox`) placed on a quarter-turned reading: its text runs down the page, so its thickness is its width. */
+  sideways?: boolean;
   source: FindingSource;
   /** 0..1 */
   confidence: number;

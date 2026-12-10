@@ -192,6 +192,10 @@ function sameLineValue(idx: LabelIndex, occ: LabelOcc, next: LabelOcc | undefine
   let from = occ.lastWord + 1;
   const lastCharOfLabelWord = occ.lastWord >= 0 ? view.wordAt.lastIndexOf(occ.lastWord) : -1;
   if (lastCharOfLabelWord >= occ.end && /[\p{L}\p{N}]/u.test(view.text.slice(occ.end, lastCharOfLabelWord + 1))) from = occ.lastWord;
+  // "Mother J : Name": a speck or a stray letter OCR read between the label and its colon is not the value; the value
+  // starts after the colon (however far the colon sits from the label)
+  const colon = line.words.findIndex((w, i) => i >= from && i <= from + 2 && /^[:：]$/.test(w.text.trim()));
+  if (colon > from && line.words.slice(from, colon).every((w) => (w.text.match(/[\p{L}\p{N}]/gu) ?? []).length <= 1)) from = colon + 1;
   const words = takeWords(line, from, { stopX: next ? line.words[next.firstWord].bbox.x : undefined });
   // "Surname / Nom": what follows a "/" is the label's translation, so the value is on the next line.
   if (words.length && /^\/+$/.test(words[0].text) && !/[:]/.test(view.text.slice(occ.end))) return [];

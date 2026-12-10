@@ -40,7 +40,7 @@
   {#key job.result}<Result result={job.result} />{/key}
 {:else}
   <div class="home">
-    <p class="lede intro"><a href="/about/">Mask Mango</a> is a free, open-source tool that automatically redacts sensitive information right in your browser.</p>
+    <p class="lede intro"><a href="/about/">Mask Mango</a> is a free, open-source tool that automatically masks sensitive information right in your browser.</p>
     <p class="lede">Hide Aadhaar, PAN, passport and Social Security (SSN) numbers, phone numbers, names and addresses in photos and PDFs.</p>
     <DropZone />
     {#if suggestion}

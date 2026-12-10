@@ -9,7 +9,8 @@ import type { BBox, Finding, Word } from '../types';
 import { clearBoxes, inkLines, toInkBox, type Ink } from './ink';
 import { containment } from './geometry';
 
-const GOV = /government\s+of\s+india|govt\.?\s+of\s+india|भारत\s*सरकार|unique\s+identification|authority\s+of\s+india|aadhaar|aadhar|आधार|uidai/i;
+// "Government" alone is enough: OCR often garbles the rest of the header ("Government ofiladian")
+const GOV = /government|govt\.?\s+of\s+india|भारत\s*सरकार|unique\s+identification|authority\s+of\s+india|aadhaar|aadhar|आधार|uidai/i;
 const DOB = /\bdob\b|d\.o\.b|year\s+of\s+birth|date\s+of\s+birth|जन्म|dob\s*:/i;
 /** A date-of-birth label as OCR may have read it (DOR, D0B, D.O.B). */
 const dobLike = (text: string): boolean => DOB.test(text) || text.split(/\s+/).some((t) => /^d[.]?[o0][.]?[bsr8][.:;]?$/i.test(t));
@@ -135,7 +136,11 @@ export function aadhaarFrontNameLines(input: LayoutInput): Finding[] {
   const found = inkLines(input.ink, band, { minRowShare: config.vision.layout.minInkRowShare, minHeight: dob.height * 0.45, maxHeight: dob.height * 2.6, gap: dob.height * 0.18 }).map((b) => leftSegment(input.ink, b, dob.height * 2.5));
   const nameBoxes = input.existing.filter((e) => e.category === 'name').flatMap((e) => e.boxes);
   // A name line is not as wide as the card: a line of ink across most of it is a header or a rule, not a name.
+  // The header's letters reach below the box OCR gave its words (descenders, a scan's blur): ink that starts within
+  // half a line of the header is the rest of "Government of India", not a name.
+  const headerEdge = header ? header.bbox.y + header.bbox.h + header.height * 0.6 : -Infinity;
   return found
+    .filter((b) => b.y >= headerEdge)
     .filter((b) => b.w <= input.page.width * 0.6 && b.w >= dob.height * 1.5)
     .filter((b) => covered(b, nameBoxes) < 0.9)
     .slice(-config.vision.layout.maxNameLines)

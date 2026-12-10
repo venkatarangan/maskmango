@@ -1,6 +1,6 @@
 {
   "name": "maskmango",
-  "version": "0.5.5",
+  "version": "0.5.6",
   "description": "Free, open-source PII redaction in the browser: hide Aadhaar, PAN, passport numbers, phones, names and addresses in photos and PDFs. Files never leave your device.",
   "license": "MIT",
   "author": "Venkatarangan Thirumalai",

@@ -22,7 +22,7 @@ export function boundTallBoxes(findings: Finding[], words: Word[], maxLines = 3)
     const boxes = findingBoxes(f, words);
     // a line read from a quarter-turned copy runs down the page: its thickness is the box's width
     const ids = new Set(f.wordIds ?? []);
-    const sideways = ids.size > 0 && words.some((w) => w.sideways && ids.has(w.id));
+    const sideways = f.sideways || (ids.size > 0 && words.some((w) => w.sideways && ids.has(w.id)));
     return !boxes.some((b) => (sideways ? b.w : b.h) > line * maxLines);
   });
 }

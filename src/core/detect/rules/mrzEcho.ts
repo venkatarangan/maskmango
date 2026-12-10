@@ -109,18 +109,30 @@ export function mrzEcho(lines: Line[], data: MrzData[], enabled: (category: stri
       }
     }
 
-    // Document number: one word of about the right length, within an edit (look-alikes are cheap).
+    // Document number: one word of about the right length, within an edit (look-alikes are cheap), or two words
+    // close together that are (a faint print read in pieces: "F064" "196").
     if (numbers.size && enabled('passport')) {
+      const close = Math.max(8, line.height * 1.5);
+      const clean = (w: Word) => w.text.toUpperCase().replace(/[^A-Z0-9]/g, '');
+      const isNumber = (t: string) => [...numbers].some((n) => Math.abs(t.length - n.length) <= 1 && ocrDistance(t, n) <= 1);
       words.forEach((w, i) => {
         if (claimed.has(i)) return;
-        const t = w.text.toUpperCase().replace(/[^A-Z0-9]/g, '');
-        if (t.length < 6 || t.length > 11) return;
-        for (const n of numbers) if (Math.abs(t.length - n.length) <= 1 && ocrDistance(t, n) <= 1) {
-          claimed.add(i);
-          findings.push({ category: 'passport', wordIds: [w.id], source: 'rule', confidence: 0.85 });
-          return;
-        }
+        const t = clean(w);
+        if (t.length < 6 || t.length > 11 || !isNumber(t)) return;
+        claimed.add(i);
+        findings.push({ category: 'passport', wordIds: [w.id], source: 'rule', confidence: 0.85 });
       });
+      for (let i = 0; i + 1 < words.length; i++) {
+        if (claimed.has(i) || claimed.has(i + 1)) continue;
+        const a = clean(words[i]);
+        const b = clean(words[i + 1]);
+        if (a.length < 2 || b.length < 2 || !/\d/.test(a + b)) continue;
+        if (words[i + 1].bbox.x - (words[i].bbox.x + words[i].bbox.w) > close) continue;
+        const t = a + b;
+        if (t.length < 6 || t.length > 11 || !isNumber(t)) continue;
+        claimed.add(i).add(i + 1);
+        findings.push({ category: 'passport', wordIds: [words[i].id, words[i + 1].id], source: 'rule', confidence: 0.8 });
+      }
     }
 
     // Names: a word close to a name in the MRZ marks its whole run of capital-letter words (a father's name

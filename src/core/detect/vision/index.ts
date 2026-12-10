@@ -68,7 +68,11 @@ export async function detectVision(input: VisionInput): Promise<VisionResult> {
       const codes = await detectBarcodes(page, { signal, noUpscale: input.quick, expectCode, idPage: input.docTypes.length > 0 });
       // A code found by its look alone (not decoded) that holds words read clearly is printing: a header, an address block.
       const located = codes.located ?? [];
-      qrBoxes = codes.boxes.filter((b) => !located.some((l) => containment(l, b) > 0.5 && containment(b, l) > 0.5) || !holdsText(b, input.words));
+      const lookOnly = (b: BBox) => located.some((l) => containment(l, b) > 0.5 && containment(b, l) > 0.5);
+      qrBoxes = codes.boxes.filter((b) => !lookOnly(b) || !holdsText(b, input.words));
+      // The front of an Aadhaar card prints its code low down, never in the header strip at the top: a code found
+      // there by look alone (not decoded) is the emblem or the logo.
+      if (aadhaarFront) qrBoxes = qrBoxes.filter((b) => !lookOnly(b) || b.y + b.h / 2 > page.height * 0.25);
       if (enabled('qr')) out.push(...asFindings('qr', qrBoxes, 0.9));
       found.push({ category: 'qr', boxes: qrBoxes });
     } catch (err) {

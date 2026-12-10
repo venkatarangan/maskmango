@@ -160,3 +160,52 @@ describe('US Social Security card', () => {
     expect([...r.by('ssn'), ...r.by('national_id')].join(' ')).toContain('123-45-6789');
   });
 });
+
+describe('voter ID, old format', () => {
+  it('masks a slash-separated EPIC number, and not a date', () => {
+    const r = run(['ELECTION COMMISSION OF INDIA', 'IDENTITY CARD', 'AP/05/012/0123456', 'Date: 01/02/2003']);
+    expect(r.by('voterId')).toEqual(['AP/05/012/0123456']);
+  });
+});
+
+describe('voter ID relation name over two lines', () => {
+  it('masks the name after "Father / Mother" when "Husband\'s Name" is on the next line', () => {
+    const r = run(['ELECTION COMMISSION OF INDIA', "Elector's Name : Ravi Kumar", 'Father / Mother : Mohan Lal', "Husband's Name"]);
+    expect(r.by('name').join(' | ')).toContain('Mohan Lal');
+  });
+});
+
+describe('passport front page read faintly', () => {
+  const mrz = ['P<INDSHARMA<<RAVI<<<<<<<<<<<<<<<<<<<<<<<<<<<<', 'J8369854<4IND9002142M2101011<<<<<<<<<<<<<<<0'];
+  it('masks the printed number read in two pieces, matched against the machine-readable line', () => {
+    const r = run(['Republic of India', 'Passport', 'Passport No.', 'J836 9854', ...mrz]);
+    expect(r.by('passport').join(' | ')).toContain('J836 9854');
+  });
+  it('masks the band under "Given Name(s)" when nothing there could be read', () => {
+    // the given name's row read as nothing at all: an empty row between the label and the next labels
+    const words = layout(['Republic of India', 'Passport', 'Surname', 'SHARMA', 'Given Name(s)', { text: 'Nationality Sex Date of Birth', y: 200 }, { text: mrz[0], y: 260 }, { text: mrz[1], y: 290 }]);
+    const res = detect(words, { region: 'IN' });
+    const box = res.findings.find((f) => f.category === 'name' && f.bbox && !f.wordIds);
+    expect(box).toBeDefined();
+    const label = words.find((w) => w.text === 'Given')!;
+    expect(box!.bbox!.y).toBeGreaterThanOrEqual(label.bbox.y + label.bbox.h - 1);
+  });
+  it('masks the file number on the back page', () => {
+    const r = run(['Name of Father / Legal Guardian', 'RAMAN KUMAR', 'Old Passport No. with Date and Place of Issue', 'File No.', 'MAS000012345678']);
+    expect(r.by('passport').join(' | ')).toContain('MAS000012345678');
+  });
+});
+
+describe('turnBack (boxes placed on a quarter-turned reading)', () => {
+  it('maps a box back exactly as the reading mapped its words', async () => {
+    const { turnBack } = await import('../../../src/core/detect/readings');
+    for (const turns of [1, 3] as const) {
+      const t = quarterTurn(300, 200, turns);
+      const word = { id: 0, text: 'X', line: 0, bbox: { x: 40, y: 30, w: 50, h: 12 } };
+      const map = turnBack([{ ...word, pageBox: t.back(word.bbox) }])!;
+      const box = { x: 100, y: 60, w: 80, h: 20 };
+      expect(map(box)).toEqual(t.back(box));
+    }
+    expect(turnBack([{ id: 0, text: 'X', line: 0, bbox: { x: 1, y: 2, w: 3, h: 4 } }])).toBeNull();
+  });
+});

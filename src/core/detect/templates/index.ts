@@ -7,7 +7,7 @@
 // the front of an Aadhaar card, a relation prefix (S/O) with a PIN code and a 4-4-4 number means its back, a
 // PAN-shaped token with tax-department words means a PAN card.
 // Everything here is data plus small interpreters, so adding a card means adding an entry.
-import type { Finding, Word } from '../types';
+import type { BBox, Finding, Word } from '../types';
 import { valueAfter, type LabelIndex, type LabelOcc } from '../labels/engine';
 import type { CategoryId } from '../types';
 import { genderWordsPattern, regionalLabels } from '../labels/regional';
@@ -54,6 +54,14 @@ type TemplateRule =
   | { kind: 'addressUpTo'; pin: RegExp; maxLines: number }
   /** The `count` lines right below the first line matching `anchor` (numbers too: a file or passport number), within a normal line gap. */
   | { kind: 'below'; anchor: RegExp; category: CategoryId; count: number; skip?: number; until?: RegExp }
+  /**
+   * The value printed under a small label that OCR could not read at all (a faint or patterned print): the band
+   * between the label's line and the next line, from the label's left edge, as a box. Only when no finding of the
+   * category already lies there.
+   */
+  | { kind: 'fieldBelow'; label: RegExp; category: CategoryId }
+  /** A word of a known shape, however faintly read (a passport's file number): `pattern` on its letters and digits, with at least `minDigits` digits. */
+  | { kind: 'token'; pattern: RegExp; minDigits: number; category: CategoryId }
   /**
    * A number OCR could only half read (a card's patterned background): a token of `minDigits` or more digits (dashes
    * allowed) is masked as `category`, and with `nameBelow` the line of capitals right under it as the holder's name.
@@ -281,6 +289,10 @@ export const templates: Template[] = [
       { kind: 'below', anchor: /passport\s*n[o0].{0,12}(?:date|issue)|old\s+passport/i, category: 'passport', count: 2 },
       { kind: 'label', label: /(?:^|\s)sur\s*name/i, category: 'name', as: 'name' },
       { kind: 'label', label: /given\s+names?\s*(?:\(s\))?/i, category: 'name', as: 'name' },
+      // the file number (the passport office's code, then letters and digits: MAS0012345678), read however faintly
+      { kind: 'token', pattern: /^[A-Z]{3}[A-Z0-9]{8,12}$/, minDigits: 6, category: 'passport' },
+      // the given name left unread on a faint scan: the band under its label
+      { kind: 'fieldBelow', label: /given\s*names?/i, category: 'name' },
       { kind: 'label', label: /name\s+of\s+(?:father|mother|spouse|legal\s+guardian)/i, category: 'name', as: 'name' },
       { kind: 'label', label: /old\s+passport\s+(?:no|number)/i, category: 'passport', as: 'value', maxWords: 2 },
       // The address on the back page: the lines above a "PIN:362265" line.
@@ -294,6 +306,8 @@ export const templates: Template[] = [
     rules: [
       { kind: 'label', label: /elector['’`]?s?\s*name/i, category: 'name', as: 'name' },
       { kind: 'label', label: /relation['’`]?s?\s*name|father['’`]?s?\s*name|husband['’`]?s?\s*name/i, category: 'name', as: 'name' },
+      // "Father / Mother / Husband's Name" printed over two lines: the name sits on the first, after "Father / Mother"
+      { kind: 'label', label: /father\s*\S{0,2}\s*mother/i, category: 'name', as: 'name' },
     ],
   },
   {
@@ -470,6 +484,48 @@ export function templateFindings(idx: LabelIndex, existing: Finding[], enabled: 
             if (seen++ < (rule.skip ?? 0)) continue;
             const ids = wordIds(solid);
             if (ids.length) findings.push({ category: rule.category, wordIds: ids, source: 'template', confidence: 0.7 });
+          }
+          break;
+        }
+        case 'fieldBelow': {
+          const li = idx.views.findIndex((v) => rule.label.test(v.text));
+          if (li < 0 || li + 1 >= idx.lines.length) break;
+          const line = idx.lines[li];
+          // the label's first word: the field starts under it (junk read left of a label, a photo's edge, is not the field)
+          const first = line.words.find((w) => /given|name/i.test(w.text)) ?? line.words[0];
+          const nextAt = idx.lines.findIndex((l, k) => k > li && l.bbox.y >= line.bbox.y + line.bbox.h && l.words.some((w) => usable(w) && letters(w.text) >= 3));
+          const next = nextAt >= 0 ? idx.lines[nextAt] : undefined;
+          if (!next) break;
+          const top = line.bbox.y + line.bbox.h;
+          // the value's letters are taller than the labels and may reach into the next label row's box
+          const h = Math.min(next.bbox.y - top + next.height * 0.5, line.height * 6);
+          if (h < line.height * 0.8) break;
+          // values in a column share their left edge: line it up with the value found just above the label (the
+          // surname), since the label itself may start with words OCR could not read (a regional-script caption)
+          const byWord = new Map(idx.lines.flatMap((l) => l.words).map((w) => [w.id, w]));
+          const above = [...existing, ...findings]
+            .flatMap((f) => (f.wordIds ?? []).map((id) => byWord.get(id)))
+            .filter((w): w is Word => !!w && w.bbox.y + w.bbox.h <= line.bbox.y + 1 && line.bbox.y - (w.bbox.y + w.bbox.h) <= line.height * 4);
+          const left = above.length ? Math.min(first.bbox.x, ...above.map((w) => w.bbox.x)) : first.bbox.x;
+          const right = Math.max(line.bbox.x + line.bbox.w, next.bbox.x + next.bbox.w);
+          const box = { x: left, y: top, w: Math.min(right - left, line.height * 30), h };
+          const inBox = (b: BBox) => b.x + b.w / 2 >= box.x && b.x + b.w / 2 <= box.x + box.w && b.y + b.h / 2 >= box.y && b.y + b.h / 2 <= box.y + box.h;
+          const byId = new Map(idx.lines.flatMap((l) => l.words).map((w) => [w.id, w]));
+          // a finding on the next row does not cover the field when that row is the next labels ("Nationality", "Date of
+          // Birth") misread as a value; when it is the value itself, the field is covered
+          const labelRow = idx.labels[nextAt].some((o) => o.def.kind !== 'hint');
+          const nextIds = new Set(labelRow ? next.words.map((w) => w.id) : []);
+          const covered = [...existing, ...findings].some((f) => f.category === rule.category && (f.wordIds ?? []).some((id) => { const w = byId.get(id); return !!w && !nextIds.has(id) && inBox(w.bbox); }));
+          if (!covered && box.w > line.height * 3) findings.push({ category: rule.category, bbox: box, source: 'template', confidence: 0.55 });
+          break;
+        }
+        case 'token': {
+          for (const l of idx.lines) {
+            const hits = l.words.filter((w) => {
+              const t = w.text.toUpperCase().replace(/[^A-Z0-9]/g, '');
+              return /^[A-Z0-9.,:;\-]+$/i.test(w.text.trim()) && rule.pattern.test(t) && (t.match(/\d/g) ?? []).length >= rule.minDigits;
+            });
+            if (hits.length) findings.push({ category: rule.category, wordIds: hits.map((w) => w.id), source: 'template', confidence: 0.6 });
           }
           break;
         }

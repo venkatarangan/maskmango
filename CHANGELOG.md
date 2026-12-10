@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.6 (December 2026)
+
+More fixes from real cards.
+
+- Passport (faint or sideways scans): the printed passport number is masked even when it is read in pieces, by matching it against the machine-readable lines; the given name is masked under its label when it cannot be read at all; the file number on the back page is masked.
+- Voter ID: the older card number format (state code and numbers separated by slashes, such as AP/05/012/0123456) is masked. The relation's name after "Father / Mother" is found when "Husband's Name" is printed on the line below, and a stray letter before a label's colon no longer hides the value. Guesses made over text no reading could make out are dropped.
+- Aadhaar card front: no mask on the header strip or on "Government of India", even when OCR garbles the header.
+- Wording: the About page and the home page say "mask" instead of "redact or blur".
+
 ## 0.5.5 (December 2026)
 
 - Link previews: sharing the site on WhatsApp, LinkedIn, X or Facebook now shows a picture (a dark card with the logo, what MaskMango does, the address, "Free", and an ID card with its details masked). The picture is not part of the offline download.
