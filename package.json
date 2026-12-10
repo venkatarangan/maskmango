@@ -1,12 +1,21 @@
 {
   "name": "maskmango",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "Free, open-source PII redaction in the browser: hide Aadhaar, PAN, passport numbers, phones, names and addresses in photos and PDFs. Files never leave your device.",
   "license": "MIT",
   "author": "Venkatarangan Thirumalai",
   "homepage": "https://mask.mangoidiots.com",
-  "repository": "github:venkatarangan/maskmango",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/venkatarangan/maskmango.git"
+  },
+  "bugs": {
+    "url": "https://github.com/venkatarangan/maskmango/issues"
+  },
   "private": true,
+  "engines": {
+    "node": ">=22"
+  },
   "type": "module",
   "scripts": {
     "predev": "node scripts/copy-assets.mjs",
@@ -24,7 +33,8 @@
     "assets": "node scripts/copy-assets.mjs",
     "fixtures": "node scripts/make-fixtures.mjs",
     "fixtures:vision": "node scripts/make-fixtures-vision.mjs",
-    "fixtures:scene": "node scripts/make-fixtures-scene.mjs"
+    "fixtures:scene": "node scripts/make-fixtures-scene.mjs",
+    "screenshots": "node scripts/screenshots.mjs"
   },
   "devDependencies": {
     "@material-symbols/svg-400": "0.47.5",

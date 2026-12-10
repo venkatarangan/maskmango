@@ -19,3 +19,12 @@ test-samples/
 public/ocr/
 public/pdfjs/
 public/vision/
+
+# Misc
+.env
+.env.*
+coverage/
+blob-report/
+*.tsbuildinfo
+Thumbs.db
+.vscode/

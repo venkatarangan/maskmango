@@ -47,7 +47,7 @@ export default defineConfig({
     svelte(),
     appVersion(),
     contentSecurityPolicy(),
-    // Offline support: the service worker precaches the app shell, including /about/. User files are
+    // Offline support: the service worker precaches the app shell, including /about/ and /privacy/. User files are
     // never cached. Later phases add runtime caches for optional AI assets and language data.
     VitePWA({
       registerType: 'autoUpdate',
@@ -117,6 +117,7 @@ export default defineConfig({
       input: {
         main: resolve(import.meta.dirname, 'index.html'),
         about: resolve(import.meta.dirname, 'about/index.html'),
+        privacy: resolve(import.meta.dirname, 'privacy/index.html'),
       },
     },
   },

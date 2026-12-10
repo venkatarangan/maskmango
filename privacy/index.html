@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Privacy policy · MaskMango</title>
+    <meta name="description" content="MaskMango privacy policy: your files never leave your device, no analytics, no cookies, no accounts. What is stored in your browser and who hosts the site." />
+    <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#131216" media="(prefers-color-scheme: dark)" />
+    <link rel="icon" type="image/png" href="/favicon.png" />
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
+    <link rel="canonical" href="https://mask.mangoidiots.com/privacy/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="MaskMango" />
+    <meta property="og:title" content="Privacy policy · MaskMango" />
+    <meta property="og:description" content="Your files never leave your device. No analytics, no cookies, no accounts." />
+    <meta property="og:url" content="https://mask.mangoidiots.com/privacy/" />
+    <link rel="stylesheet" href="/src/styles/base.css" />
+    <link rel="stylesheet" href="/src/styles/about.css" />
+  </head>
+  <body>
+    <header class="appbar">
+      <a class="brand" href="/" aria-label="MaskMango home">
+        <img src="/brand/mangoidiots-logo.png" alt="" width="36" height="36" />
+        <span>MaskMango</span>
+      </a>
+      <nav aria-label="Site">
+        <a href="/about/">About</a>
+        <a href="https://github.com/venkatarangan/maskmango" rel="noopener">Source code</a>
+      </nav>
+    </header>
+
+    <main class="about">
+      <h1>Privacy policy</h1>
+      <p><em>Effective 10 December 2026.</em></p>
+      <p>
+        MaskMango hides personal details in photos and PDFs. The short version: <strong>your files never leave your device</strong>,
+        and MaskMango collects nothing about you.
+      </p>
+
+      <section aria-labelledby="files">
+        <h2 id="files">What happens to your files</h2>
+        <ul>
+          <li>Photos and PDFs you add are read, searched and masked <strong>inside your browser</strong>, on your own device. They are never uploaded, and nothing about them (names, contents, text, sizes, metadata) is sent to the author, to GitHub or to anyone else.</li>
+          <li>A file is held in your browser's memory while it is open on the page. It is discarded when you press Start over or close the tab. MaskMango never writes your files to disk, except the masked file you choose to download.</li>
+          <li>On a phone, if you use the Share sheet to send a file to the installed app, the file is kept in a temporary browser cache for the moment it takes the page to pick it up, and is deleted at once (any leftover is deleted the next time the app opens).</li>
+        </ul>
+      </section>
+
+      <section aria-labelledby="never">
+        <h2 id="never">What MaskMango does not do</h2>
+        <ul>
+          <li>No analytics, no tracking, no advertising, no cookies, no accounts or sign-up, no error-reporting service, no fingerprinting.</li>
+          <li>No third-party scripts, fonts, images or other content. Everything the app needs is served from <code>mask.mangoidiots.com</code> itself, and a strict Content-Security-Policy tells your browser to refuse connections to anywhere else.</li>
+        </ul>
+      </section>
+
+      <section aria-labelledby="stored">
+        <h2 id="stored">What is stored on your device</h2>
+        <ul>
+          <li><strong>Settings.</strong> If you change a setting (what to mask, mask colour, noise level, extra document languages, and so on), only your choice is saved, in your browser's local storage under the key <code>maskmango.settings.v1</code>. "Reset to defaults" in Settings removes it. It never leaves your device and contains nothing about your files.</li>
+          <li><strong>The app itself.</strong> The browser's service worker keeps a copy of MaskMango's own code, text-recognition engine and English language data so the app works offline. Optional parts (the QR and barcode reader, the face, number-plate and small-text models, extra document languages) are fetched the first time they are needed and then cached the same way. These are the app's own files, not yours. Clearing the site's data in your browser removes all of it.</li>
+        </ul>
+      </section>
+
+      <section aria-labelledby="downloads">
+        <h2 id="downloads">Downloads, and the one future exception</h2>
+        <p>
+          The engines, models and language files above are downloaded <strong>from this site only</strong>, never from a
+          third-party server. The current version of MaskMango contacts no other host.
+        </p>
+        <p>
+          A later version may add optional on-device AI features whose models are too large to host here. If that ships, those
+          models would be downloaded from Hugging Face (huggingface.co) only after you switch the feature on, with a notice first;
+          your documents would still never be sent anywhere. This is planned, not part of the current version, and this policy and
+          the app's security policy would be updated before it was released.
+        </p>
+      </section>
+
+      <section aria-labelledby="hosting">
+        <h2 id="hosting">Hosting</h2>
+        <p>
+          MaskMango is a static website hosted on <a href="https://pages.github.com/" rel="noopener">GitHub Pages</a>. MaskMango
+          has no server of its own and the author does not receive or keep any visitor logs. GitHub, as the host, may process
+          technical data such as your IP address and browser details when you load the site, as described in the
+          <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement" rel="noopener">GitHub General Privacy Statement</a>.
+        </p>
+      </section>
+
+      <section aria-labelledby="links">
+        <h2 id="links">Links to other sites</h2>
+        <p>
+          The About page links to GitHub, <a href="https://mangoidiots.com" rel="noopener">mangoidiots.com</a>,
+          <a href="https://thefoundercatalyst.com" rel="noopener">thefoundercatalyst.com</a> and others. If you follow a link,
+          that site's own policy applies.
+        </p>
+      </section>
+
+      <section aria-labelledby="verify">
+        <h2 id="verify">Open source, so you can check</h2>
+        <p>
+          All of this can be verified. Open your browser's developer tools on the Network tab and use the app: every request goes
+          to <code>mask.mangoidiots.com</code>. Turn on Offline and it still works. The
+          <a href="https://github.com/venkatarangan/maskmango" rel="noopener">source code</a> is public, and an automated test
+          fails the build if any request leaves the site.
+        </p>
+      </section>
+
+      <section aria-labelledby="changes">
+        <h2 id="changes">Changes</h2>
+        <p>If this policy changes, the new version and its date will be published here, and the history is in the repository.</p>
+      </section>
+
+      <section aria-labelledby="contact">
+        <h2 id="contact">Contact</h2>
+        <p>
+          Questions or concerns: open an issue at
+          <a href="https://github.com/venkatarangan/maskmango/issues" rel="noopener">github.com/venkatarangan/maskmango/issues</a>.
+        </p>
+      </section>
+    </main>
+
+    <footer class="footer">
+      MaskMango v%MASKMANGO_VERSION% · Free and open source (MIT) · <a href="/privacy/" aria-current="page">Privacy</a> ·
+      A <a href="https://mangoidiots.com" rel="noopener">mangoidiots.com</a> project
+    </footer>
+  </body>
+</html>

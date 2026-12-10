@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.5.1 (December 2026)
+
+Docs, About, screenshots. No change to detection or masking.
+
+- README rewritten to be short, with screenshots; new DEVELOPER.md (pipeline, module map, frameworks and models with licences and sizes, privacy architecture, how to add a detector, testing, deployment) and PRIVACY.md (plain-language policy, effective 2026-12-10).
+- The privacy policy is also a page of the app, `/privacy/`, linked from the footer and the About page (precached, works offline).
+- About page: new "Open source" credits list, "Built with AI" and "Books by the author" sections, in the style of PDFMango's.
+- `screenshots/` (home, progress, masked result, Edit mode, Double-check, an ID image, phone, dark theme) made by `npm run screenshots` from the synthetic fixtures only.
+- package.json: repository, bugs and homepage fields, Node 22 in `engines`. THIRD_PARTY_NOTICES brought up to date (the Comlink line removed: it is not used). Workflows: job time limits and a note that `test:local` is not run in CI. More ignore rules.
+- Tests: end-to-end checks for the new About sections and the privacy page.
+
 ## 0.5.0 (December 2026)
 
 Better ID documents: Aadhaar, PAN and passport pages that were only partly masked are now caught, including low-resolution, soft and skewed pictures.
