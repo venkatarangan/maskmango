@@ -2,6 +2,7 @@
 import type { Page } from '@playwright/test';
 import { test, expect } from './fixtures';
 import { downloadOutput, fixture, inspectPdf, measure, shrink, waitForDraw, type Box, type Fixture } from './helpers';
+import { HEAVY } from './timing';
 
 // A tall desktop window shows the whole page, so boxes can be drawn at fixed positions (phones keep their own size).
 test.beforeEach(async ({ page, isMobile }) => {
@@ -11,7 +12,7 @@ test.beforeEach(async ({ page, isMobile }) => {
 async function open(page: Page, fx: Fixture) {
   await page.goto('/');
   await page.locator('input[type=file]').first().setInputFiles(fx.path);
-  await expect(page.getByRole('button', { name: /^Download/ })).toBeVisible({ timeout: 55_000 });
+  await expect(page.getByRole('button', { name: /^Download/ })).toBeVisible({ timeout: HEAVY });
   await waitForDraw(page);
 }
 
@@ -201,7 +202,7 @@ test('Double-check finds nothing in a properly masked photo', async ({ page }) =
   const fx = fixture('ssn-form');
   await open(page, fx);
   await page.getByRole('button', { name: 'Double-check' }).click();
-  await expect(page.getByTestId('verify')).toContainText('No personal info found in the output', { timeout: 55_000 });
+  await expect(page.getByTestId('verify')).toContainText('No personal info found in the output', { timeout: HEAVY });
   await expect(page.getByRole('button', { name: /^Download/ })).toBeEnabled();
 });
 
@@ -210,7 +211,7 @@ test('Double-check of a PDF also checks the file itself: no text, annotations or
   await open(page, fx);
   await page.getByRole('button', { name: 'Double-check' }).click();
   const panel = page.getByTestId('verify');
-  await expect(panel).toContainText('No personal info found in the output', { timeout: 55_000 });
+  await expect(panel).toContainText('No personal info found in the output', { timeout: HEAVY });
   await panel.getByText('What was checked').click();
   await expect(panel).toContainText('The PDF has no text layer');
   await expect(panel).toContainText('No annotations or attachments');
@@ -237,7 +238,7 @@ test('Double-check reports what a switched-off category left readable, and "Mask
   const panel = page.getByTestId('verify');
   // Wait on the panel's state, not on its wording: the second OCR pass may also read the random noise of a
   // mask as a word ("Text visible through a mask"), so the number of residuals is not fixed. The email is.
-  await expect(panel).toHaveAttribute('data-status', 'done', { timeout: 55_000 });
+  await expect(panel).toHaveAttribute('data-status', 'done', { timeout: HEAVY });
   const thumb = panel.getByRole('img', { name: /Email on page 1, as it appears in the output/ });
   await expect(thumb).toBeVisible();
   expect((await thumb.evaluate((i: HTMLImageElement) => i.naturalWidth))).toBeGreaterThan(20);
@@ -251,7 +252,7 @@ test('Double-check reports what a switched-off category left readable, and "Mask
   expect(await darkness(page, fx, email), 're-downloaded file is dark there').toBeGreaterThan(0.85);
 
   await page.getByRole('button', { name: 'Double-check' }).click();
-  await expect(panel).toHaveAttribute('data-status', 'done', { timeout: 55_000 });
+  await expect(panel).toHaveAttribute('data-status', 'done', { timeout: HEAVY });
   await expect(panel.getByRole('img', { name: /Email on page/ })).toHaveCount(0);
 });
 
@@ -263,7 +264,7 @@ test('Double-check does not count a mask you switched off as a leak, and says so
   await maskButton(page, 'Phone 1').click();
   await page.getByRole('button', { name: 'Double-check' }).click();
   const panel = page.getByTestId('verify');
-  await expect(panel).toContainText('No personal info found in the output', { timeout: 55_000 });
+  await expect(panel).toContainText('No personal info found in the output', { timeout: HEAVY });
   await expect(page.getByTestId('verify-shown')).toContainText('You chose to show 2 items');
 });
 
@@ -279,13 +280,13 @@ test('Ignore dismisses the residuals without changing the file; editing afterwar
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Double-check' }).click();
   const panel = page.getByTestId('verify');
-  await expect(panel.getByRole('button', { name: 'Mask these too' })).toBeVisible({ timeout: 55_000 });
+  await expect(panel.getByRole('button', { name: 'Mask these too' })).toBeVisible({ timeout: HEAVY });
   await edit(page).check();
   await maskButton(page, 'Name 1').click();
   await expect(panel).toContainText('You changed the masks after this check');
   await expect(panel.getByRole('button', { name: 'Mask these too' })).toHaveCount(0);
   await page.getByRole('button', { name: 'Double-check' }).click();
-  await expect(panel.getByRole('button', { name: 'Ignore' })).toBeVisible({ timeout: 55_000 });
+  await expect(panel.getByRole('button', { name: 'Ignore' })).toBeVisible({ timeout: HEAVY });
   await panel.getByRole('button', { name: 'Ignore' }).click();
   await expect(panel.getByRole('button', { name: 'Mask these too' })).toHaveCount(0);
   await expect(page.getByTestId('summary')).toContainText('4 items masked'); // phone was off, name switched off
@@ -298,9 +299,9 @@ test('Auto-verify runs in the background after processing and never blocks Downl
   await page.getByRole('dialog', { name: 'Settings' }).getByLabel('Double-check automatically').check();
   await page.keyboard.press('Escape');
   await page.locator('input[type=file]').first().setInputFiles(fx.path);
-  await expect(page.getByRole('button', { name: /^Download/ })).toBeEnabled({ timeout: 55_000 });
-  await expect(page.getByTestId('verify')).toContainText(/Double-checking in the background|No personal info found/, { timeout: 55_000 });
-  await expect(page.getByTestId('verify')).toContainText('No personal info found in the output', { timeout: 55_000 });
+  await expect(page.getByRole('button', { name: /^Download/ })).toBeEnabled({ timeout: HEAVY });
+  await expect(page.getByTestId('verify')).toContainText(/Double-checking in the background|No personal info found/, { timeout: HEAVY });
+  await expect(page.getByTestId('verify')).toContainText('No personal info found in the output', { timeout: HEAVY });
 });
 
 test('editing a multi-page PDF: masks are per page, and the pager keeps the edits', async ({ page }) => {
@@ -341,7 +342,7 @@ test('Start over releases the OCR worker (its memory still holds the last image)
   await expect.poll(state).toEqual([true]);
   // and the next file simply starts a new worker
   await page.locator('input[type=file]').first().setInputFiles(fx.path);
-  await expect(page.getByRole('button', { name: /^Download/ })).toBeVisible({ timeout: 55_000 });
+  await expect(page.getByRole('button', { name: /^Download/ })).toBeVisible({ timeout: HEAVY });
   expect(await state()).toEqual([true, false]);
 });
 

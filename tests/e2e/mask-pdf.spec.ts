@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
 import { test, expect } from './fixtures';
 import { fixture, inspectPdf, maskFile, measure, pdfPageImages, shrink, type Box } from './helpers';
+import { HEAVY } from './timing';
 
 /** Checks a masked PDF against the fixture's sidecar: format, no text, no metadata, regions masked. */
 async function checkPdf(page: import('@playwright/test').Page, name: string, expectedDpi: number) {
@@ -86,7 +87,7 @@ test('password-protected PDF asks for the password, rejects a wrong one, then wo
   await expect(dialog.getByRole('alert')).toContainText('did not work');
   await dialog.getByLabel('Password').fill(fx.password);
   await dialog.getByRole('button', { name: 'Open' }).click();
-  await expect(page.getByRole('button', { name: /^Download/ })).toBeVisible({ timeout: 55_000 });
+  await expect(page.getByRole('button', { name: /^Download/ })).toBeVisible({ timeout: HEAVY });
   // the password is not kept anywhere in the page
   expect(await page.evaluate(() => JSON.stringify({ ...localStorage }))).not.toContain('specimen');
 });

@@ -4,6 +4,7 @@
 import fs from 'node:fs';
 import { test, expect } from './fixtures';
 import { countCodes, downloadOutput, fixture, maskFile, measure, shrink, type Box, type Fixture } from './helpers';
+import { HEAVY, scaled } from './timing';
 
 const regions = (fx: Fixture, category: string) => fx.pii.filter((r) => r.category === category);
 const dark = async (page: import('@playwright/test').Page, fx: Fixture, out: { bytes: Buffer }, boxes: Box[]) =>
@@ -105,7 +106,7 @@ const cachedUrls = (page: import('@playwright/test').Page) =>
   page.evaluate(async () => (await Promise.all((await caches.keys()).map(async (k) => (await (await caches.open(k)).keys()).map((r) => r.url)))).flat());
 
 test('Hindi: choosing the language downloads its data from our origin, masks the Hindi form, then works offline', async ({ page, context }) => {
-  test.setTimeout(120_000); // two OCR runs with a larger model set
+  test.setTimeout(scaled(120_000)); // two OCR runs with a larger model set
   const fx = fixture('hindi-form');
   const langRequests: string[] = [];
   page.on('request', (r) => /traineddata/.test(r.url()) && langRequests.push(new URL(r.url()).pathname));
@@ -134,7 +135,7 @@ test('Hindi: choosing the language downloads its data from our origin, masks the
   for (const keep of fx.keep) expect.soft((await measure(page, { bytes: out.bytes, mime: fx.mime }, [keep.bbox], original)).stats[0].diff, `${keep.label} is unchanged`).toBeLessThan(0.5);
 
   // cached on first use, so it works without a network
-  await expect.poll(async () => (await cachedUrls(page)).some((u) => u.endsWith(HIN_FILE)), { timeout: 15_000 }).toBe(true);
+  await expect.poll(async () => (await cachedUrls(page)).some((u) => u.endsWith(HIN_FILE)), { timeout: scaled(15_000) }).toBe(true);
   await context.setOffline(true);
   await page.reload();
   const again = await maskFile(page, fx.path);
@@ -181,7 +182,7 @@ async function leftUnmasked(page: import('@playwright/test').Page, name: string,
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Double-check' }).click();
   const panel = page.getByTestId('verify');
-  await expect(panel).toHaveAttribute('data-status', 'done', { timeout: 55_000 });
+  await expect(panel).toHaveAttribute('data-status', 'done', { timeout: HEAVY });
   return { fx, first, panel };
 }
 
@@ -196,7 +197,7 @@ test('Double-check finds barcodes that were left unmasked, and "Mask these too" 
   const shares = await dark(page, fx, fixed, regions(fx, 'qr').map((r) => shrink(r.bbox, 0.1, 0.1)));
   shares.forEach((s, i) => expect(s, `barcode ${i} is masked now`).toBeGreaterThan(0.85));
   await page.getByRole('button', { name: 'Double-check' }).click();
-  await expect(panel).toHaveAttribute('data-status', 'done', { timeout: 55_000 });
+  await expect(panel).toHaveAttribute('data-status', 'done', { timeout: HEAVY });
   await expect(panel.getByRole('img', { name: /QR code on page/ })).toHaveCount(0);
 });
 
@@ -209,7 +210,7 @@ test('Double-check finds a face photo that was left unmasked, and "Mask these to
   const [face] = regions(fx, 'face');
   expect((await dark(page, fx, fixed, [shrink(face.bbox, 0.25, 0.25)]))[0], 'photo is masked now').toBeGreaterThan(0.85);
   await page.getByRole('button', { name: 'Double-check' }).click();
-  await expect(panel).toHaveAttribute('data-status', 'done', { timeout: 55_000 });
+  await expect(panel).toHaveAttribute('data-status', 'done', { timeout: HEAVY });
   await expect(panel.getByRole('img', { name: /Face on page/ })).toHaveCount(0);
 });
 
@@ -294,5 +295,5 @@ test('vision engines load only when needed, only from our origin, under the stri
   for (const name of ['plate-detector.onnx', 'ppocr-det.onnx', 'ppocr-rec.onnx']) expect(used, name).not.toContain(`${origin}/vision/${name}`);
   expect(violations, 'no Content-Security-Policy violation').toEqual([]);
   // kept by the service worker's runtime cache after first use
-  await expect.poll(async () => (await cachedUrls(page)).filter((u) => u.includes('/vision/')).length, { timeout: 15_000 }).toBeGreaterThanOrEqual(4);
+  await expect.poll(async () => (await cachedUrls(page)).filter((u) => u.includes('/vision/')).length, { timeout: scaled(15_000) }).toBeGreaterThanOrEqual(4);
 });

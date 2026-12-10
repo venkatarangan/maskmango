@@ -4,6 +4,7 @@
 import fs from 'node:fs';
 import { test, expect } from './fixtures';
 import { downloadOutput, fixture, maskFile, measure, shrink } from './helpers';
+import { HEAVY } from './timing';
 
 test('a street scene: every face, the number plate and the small phone number are masked, the shop name is not', async ({ page }) => {
   const requested: string[] = [];
@@ -37,7 +38,7 @@ test('Double-check finds nothing left in a masked photo', async ({ page }) => {
   await maskFile(page, fixture('street-scene').path);
   await page.getByRole('button', { name: 'Double-check' }).click();
   const panel = page.getByTestId('verify');
-  await expect(panel).toHaveAttribute('data-status', 'done', { timeout: 55_000 });
+  await expect(panel).toHaveAttribute('data-status', 'done', { timeout: HEAVY });
   await expect(panel).toContainText('No personal info found in the output');
 });
 
@@ -52,7 +53,7 @@ test('Double-check finds a number plate that was left unmasked, and "Mask these 
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Double-check' }).click();
   const panel = page.getByTestId('verify');
-  await expect(panel).toHaveAttribute('data-status', 'done', { timeout: 55_000 });
+  await expect(panel).toHaveAttribute('data-status', 'done', { timeout: HEAVY });
   await expect(panel).toContainText(/Number plate/);
   await panel.getByRole('button', { name: 'Mask these too' }).click();
   await expect(panel).toContainText(/Added \d+ masks?/);

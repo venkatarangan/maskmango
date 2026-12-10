@@ -4,6 +4,7 @@ import path from 'node:path';
 import type { Page } from '@playwright/test';
 import { PDFArray, PDFDict, PDFDocument, PDFName, PDFNumber, PDFRawStream } from 'pdf-lib';
 import { expect } from './fixtures';
+import { HEAVY, scaled } from './timing';
 
 export interface Box {
   x: number;
@@ -56,7 +57,7 @@ export async function downloadOutput(page: Page): Promise<{ bytes: Buffer; filen
 /** Uploads a file, waits for the result screen, downloads the masked file. */
 export async function maskFile(page: Page, file: string | { name: string; mimeType: string; buffer: Buffer }): Promise<Processed> {
   await page.locator('input[type=file]').first().setInputFiles(file);
-  await expect(page.getByRole('button', { name: /^Download/ })).toBeVisible({ timeout: 55_000 });
+  await expect(page.getByRole('button', { name: /^Download/ })).toBeVisible({ timeout: HEAVY });
   const summary = (await page.getByTestId('summary').innerText()).replace(/\s+/g, ' ').trim();
   const chips = await page.locator('.chips .chip').allInnerTexts();
   const { bytes, filename } = await downloadOutput(page);
@@ -75,13 +76,13 @@ export async function waitForDraw(page: Page, mode: 'masked' | 'original' = 'mas
       return !!stage && !!canvas && canvas.dataset.drawn === `${stage.dataset.version}:${stage.dataset.page}:${m}`;
     },
     mode,
-    { timeout: 15_000 },
+    { timeout: scaled(15_000) },
   );
 }
 
 /** Waits until the background build has finished for the current masks (Download and Share are then instant). */
 export async function waitForPrepared(page: Page): Promise<void> {
-  await expect(page.getByTestId('actions')).toHaveAttribute('data-prepared', 'true', { timeout: 30_000 });
+  await expect(page.getByTestId('actions')).toHaveAttribute('data-prepared', 'true', { timeout: scaled(30_000) });
 }
 
 /** Share of dark pixels in boxes (given in page-raster pixels) of the viewer's canvas. */

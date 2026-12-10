@@ -4,6 +4,7 @@ import type { Page } from '@playwright/test';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
 import { test, expect } from './fixtures';
 import { downloadOutput, fixture, measure, shrink, waitForDraw, waitForPrepared, type Box, type Fixture } from './helpers';
+import { HEAVY, scaled } from './timing';
 
 test.beforeEach(async ({ page, isMobile }) => {
   if (!isMobile) await page.setViewportSize({ width: 1280, height: 1300 });
@@ -12,7 +13,7 @@ test.beforeEach(async ({ page, isMobile }) => {
 async function open(page: Page, fx: { path: string }) {
   await page.goto('/');
   await page.locator('input[type=file]').first().setInputFiles(fx.path);
-  await expect(page.getByRole('button', { name: /^Download/ })).toBeVisible({ timeout: 55_000 });
+  await expect(page.getByRole('button', { name: /^Download/ })).toBeVisible({ timeout: HEAVY });
   await waitForDraw(page);
 }
 const edit = (page: Page) => page.getByRole('switch', { name: 'Edit' });
@@ -104,7 +105,7 @@ test('background builds: one at a time, and a build overtaken by an edit is not 
   await edit(page).check();
   await setDelay(page, 600);
   await maskButton(page, 'SSN 1').click();
-  await expect.poll(async () => (await encodes(page)).started, { timeout: 15_000 }).toBeGreaterThan(0); // the background build is under way
+  await expect.poll(async () => (await encodes(page)).started, { timeout: scaled(15_000) }).toBeGreaterThan(0); // the background build is under way
   await maskButton(page, 'Phone 1').click(); // overtakes it
   await waitForPrepared(page);
   expect((await encodes(page)).max).toBe(1);
@@ -298,7 +299,7 @@ test('Undo and Redo go to the page they act on, highlight the box and say what t
   test.skip(isMobile, 'keyboard');
   await page.goto('/');
   await page.locator('input[type=file]').first().setInputFiles(await threePagePdf());
-  await expect(page.getByRole('button', { name: /^Download/ })).toBeVisible({ timeout: 55_000 });
+  await expect(page.getByRole('button', { name: /^Download/ })).toBeVisible({ timeout: HEAVY });
   await edit(page).check();
   await page.getByRole('button', { name: 'Next page' }).click();
   await page.getByRole('button', { name: 'Next page' }).click();
@@ -313,7 +314,7 @@ test('Undo and Redo go to the page they act on, highlight the box and say what t
   await expect(page.getByText('Page 3 of 3')).toBeVisible(); // taken to the page the change was on
   await expect(announcer(page)).toHaveText('Undid: showed Email on page 3');
   await expect(page.locator('.flash').first()).toBeVisible(); // and the box is highlighted for a moment
-  await expect(page.locator('.flash')).toHaveCount(0, { timeout: 10_000 });
+  await expect(page.locator('.flash')).toHaveCount(0, { timeout: scaled(10_000) });
 
   await page.getByRole('button', { name: 'Previous page' }).click();
   await page.keyboard.press('Control+Shift+Z');
@@ -335,7 +336,7 @@ test('"Added 1 mask" goes away when the masks change again', async ({ page }) =>
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Double-check' }).click();
   const panel = page.getByTestId('verify');
-  await panel.getByRole('button', { name: 'Mask these too' }).click({ timeout: 55_000 });
+  await panel.getByRole('button', { name: 'Mask these too' }).click({ timeout: HEAVY });
   await expect(panel).toContainText(/Added \d+ masks?/);
   await page.getByRole('button', { name: 'Undo' }).click();
   await expect(panel).not.toContainText(/Added \d+ masks?/);

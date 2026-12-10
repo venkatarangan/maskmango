@@ -1,13 +1,14 @@
 import fs from 'node:fs';
 import { test, expect } from './fixtures';
 import { canvasDark, downloadOutput, fixture, maskFile, measure, shrink, waitForDraw, type Box } from './helpers';
+import { HEAVY, scaled } from './timing';
 
 test('shows progress while working, then the masked preview, summary and Download', async ({ page }) => {
   const fx = fixture('ssn-form');
   await page.goto('/');
   await page.locator('input[type=file]').first().setInputFiles(fx.path);
   await expect(page.getByTestId('progress-message')).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Your masked photo is ready' })).toBeVisible({ timeout: 55_000 });
+  await expect(page.getByRole('heading', { name: 'Your masked photo is ready' })).toBeVisible({ timeout: HEAVY });
   await expect(page.getByTestId('summary')).toContainText('6 items masked');
   for (const chip of ['Name 1', 'SSN 1', 'Date of birth 1', 'Phone 1', 'Email 1', 'Address 1']) await expect(page.locator('.chips')).toContainText(chip);
   await expect(page.getByRole('img', { name: 'Masked page 1' })).toBeVisible();
@@ -21,7 +22,7 @@ test('Show original switches to the unmasked image, Start over revokes the downl
   await page.goto('/');
   await page.locator('input[type=file]').first().setInputFiles(fx.path);
   const canvas = page.getByTestId('page-canvas');
-  await expect(canvas).toBeVisible({ timeout: 55_000 });
+  await expect(canvas).toBeVisible({ timeout: HEAVY });
   await waitForDraw(page, 'masked');
   const name = fx.pii.find((r) => r.category === 'name')!;
   const region = shrink(name.bbox);
@@ -78,7 +79,7 @@ test('paste: an image from the clipboard is masked', async ({ page }) => {
     dt.items.add(new File([arr], 'image.png', { type: 'image/png' }));
     window.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
   }, fs.readFileSync(fixture('aadhaar-back').path).toString('base64'));
-  await expect(page.getByRole('button', { name: /^Download/ })).toBeVisible({ timeout: 55_000 });
+  await expect(page.getByRole('button', { name: /^Download/ })).toBeVisible({ timeout: HEAVY });
   expect((await downloadOutput(page)).filename).toBe('image-masked.png');
   await expect(page.getByTestId('summary')).toContainText('Aadhaar 1');
   void fx;
@@ -171,7 +172,7 @@ test('OCR and everything else works offline after the first visit', async ({ pag
           const keys = await (await caches.open('maskmango-engine-v1')).keys();
           return keys.some((k) => k.url.includes('/ocr/core/tesseract-core'));
         }),
-      { timeout: 30_000 },
+      { timeout: scaled(30_000) },
     )
     .toBe(true);
   await context.setOffline(true);
@@ -204,7 +205,7 @@ test('Web Share Target: a shared file is masked, and nothing is left in the cach
   expect(shared).toEqual({ redirected: true, stored: 1 });
 
   await page.goto('/?share=1');
-  await expect(page.getByRole('button', { name: /^Download/ })).toBeVisible({ timeout: 55_000 });
+  await expect(page.getByRole('button', { name: /^Download/ })).toBeVisible({ timeout: HEAVY });
   expect((await downloadOutput(page)).filename).toBe('shared-card-masked.png');
   expect(new URL(page.url()).search).toBe('');
   expect(await page.evaluate(async () => (await (await caches.open('maskmango-share-v1')).keys()).length)).toBe(0);
@@ -228,7 +229,7 @@ test('phone: a Take photo button appears and feeds the camera input @phone', asy
   const camera = page.locator('input[capture]');
   await expect(camera).toHaveAttribute('accept', 'image/*');
   await camera.setInputFiles(fixture('pan').path);
-  await expect(page.getByRole('button', { name: /^Download/ })).toBeVisible({ timeout: 55_000 });
+  await expect(page.getByRole('button', { name: /^Download/ })).toBeVisible({ timeout: HEAVY });
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(overflow).toBeLessThanOrEqual(0);
 });
