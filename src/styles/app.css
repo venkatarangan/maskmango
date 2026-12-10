@@ -81,6 +81,25 @@
   margin-top: 0;
 }
 
+/* Small note under the privacy line: a short quote from About and a link to the sibling tool. */
+.home-note {
+  max-width: 600px;
+  margin-top: 8px;
+  color: var(--text-2);
+  font-size: 13px;
+  line-height: 20px;
+  text-align: center;
+}
+.home-note p {
+  margin: 0;
+}
+.home-note p + p {
+  margin-top: 8px;
+}
+.home-note .who {
+  display: block;
+}
+
 /* ---- Settings drawer (native <dialog>) ---- */
 .drawer {
   position: fixed;

@@ -12,6 +12,12 @@ test('home page shows the promise, the drop zone and the privacy line', async ({
   await expect(page.getByText('Your files never leave your device')).toBeVisible();
   await expect(page.getByRole('link', { name: 'mangoidiots.com' })).toHaveAttribute('href', 'https://mangoidiots.com');
   await expect(page.locator('footer.footer')).toContainText('Free and open source (MIT)');
+  await expect(page.getByText('I wanted a simple way to hide those details before sharing the file.')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Why I built it' })).toHaveAttribute('href', '/about/#why');
+  const mango = page.getByRole('link', { name: /^PDF Mango/ });
+  await expect(mango).toHaveAttribute('href', 'https://pdf.mangoidiots.com/');
+  await expect(mango).toHaveAttribute('target', '_blank');
+  await expect(mango).toHaveAttribute('rel', 'noopener');
 });
 
 test('production build carries the strict CSP and it is never violated', async ({ page }) => {
@@ -33,7 +39,9 @@ test('about page is reachable and static', async ({ page }) => {
   await page.getByRole('link', { name: 'About' }).click();
   await expect(page).toHaveURL(/\/about\/$/);
   await expect(page.getByRole('heading', { name: 'About MaskMango' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Why I built Mask Mango' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Built with AI' })).toBeVisible();
+  await expect(page.getByRole('link', { name: /^PDF Mango/ })).toHaveAttribute('href', 'https://pdf.mangoidiots.com/');
   await expect(page.getByRole('heading', { name: 'Limits and disclaimer' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Books by the author' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'The Founder Catalyst' })).toHaveAttribute('href', 'https://thefoundercatalyst.com/fcbook/');

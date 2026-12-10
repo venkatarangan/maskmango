@@ -52,6 +52,16 @@
       <Icon name="lock" />
       <span>Your files never leave your device: no upload, no sign-up, no ads, no tracking.</span>
     </p>
+    <div class="home-note">
+      <p class="why">
+        <q>I wanted a simple way to hide those details before sharing the file.</q>
+        <span class="who">— Venkatarangan Thirumalai · <a href="/about/#why">Why I built it</a></span>
+      </p>
+      <p class="more">
+        If you liked Mask Mango, you may also like my free PDF tool
+        <a href="https://pdf.mangoidiots.com/" target="_blank" rel="noopener">PDF Mango<span class="visually-hidden"> (opens in a new tab)</span></a>
+      </p>
+    </div>
   </div>
 {/if}
 

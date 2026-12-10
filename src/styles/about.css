@@ -37,3 +37,12 @@
 .about a {
   overflow-wrap: anywhere;
 }
+.about .byline {
+  margin-top: -8px;
+  color: var(--text-2);
+  font-size: 14px;
+  line-height: 22px;
+}
+.about .more {
+  margin-top: 36px;
+}
