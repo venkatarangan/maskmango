@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.5 (December 2026)
+
+- Link previews: sharing the site on WhatsApp, LinkedIn, X or Facebook now shows a picture (a dark card with the logo, what MaskMango does, the address, "Free", and an ID card with its details masked). The picture is not part of the offline download.
+
 ## 0.5.4 (December 2026)
 
 Review screen and home page.
