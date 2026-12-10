@@ -16,7 +16,12 @@ async function open(page: Page, fx: { path: string }) {
   await expect(page.getByRole('button', { name: /^Download/ })).toBeVisible({ timeout: HEAVY });
   await waitForDraw(page);
 }
-const edit = (page: Page) => page.getByRole('switch', { name: 'Edit' });
+// The Edit button reads Commit while editing; pressing it again ends Edit mode.
+const edit = (page: Page) => page.getByTestId('edit-toggle');
+const startEditing = async (page: Page) => {
+  await edit(page).click();
+  await expect(edit(page)).toHaveText('Commit');
+};
 const maskButton = (page: Page, name: string) => page.getByRole('button', { name: `Mask: ${name}` });
 const announcer = (page: Page) => page.getByTestId('announcer');
 
@@ -66,7 +71,7 @@ test('an edit made while the file is being prepared is in the download (un-mask 
   const fx = fixture('ssn-form');
   await open(page, fx);
   const ssn = shrink(fx.pii.find((r) => r.category === 'ssn')!.bbox);
-  await edit(page).check();
+  await startEditing(page);
   await setDelay(page, 700);
   const downloaded = page.waitForEvent('download');
   await page.getByRole('button', { name: /^Download/ }).click();
@@ -84,7 +89,7 @@ test('an edit made while the file is being prepared is in the download (re-mask 
   const fx = fixture('ssn-form');
   await open(page, fx);
   const ssn = shrink(fx.pii.find((r) => r.category === 'ssn')!.bbox);
-  await edit(page).check();
+  await startEditing(page);
   await maskButton(page, 'SSN 1').click(); // un-masked first
   await waitForDraw(page);
   await setDelay(page, 700);
@@ -102,7 +107,7 @@ test('background builds: one at a time, and a build overtaken by an edit is not 
   await slowEncoder(page);
   const fx = fixture('ssn-form');
   await open(page, fx);
-  await edit(page).check();
+  await startEditing(page);
   await setDelay(page, 600);
   await maskButton(page, 'SSN 1').click();
   await expect.poll(async () => (await encodes(page)).started, { timeout: scaled(15_000) }).toBeGreaterThan(0); // the background build is under way
@@ -154,7 +159,7 @@ test('Share after an edit builds first, then offers "Share now" (a fresh tap) in
   await mockShare(page);
   const fx = fixture('ssn-form');
   await open(page, fx);
-  await edit(page).check();
+  await startEditing(page);
   await maskButton(page, 'SSN 1').click();
   await setDelay(page, 500);
   await page.getByRole('button', { name: 'Share', exact: true }).click(); // the file for this edit is not built yet
@@ -173,7 +178,7 @@ test('"Share now" is dropped when the masks change after it was built', async ({
   await mockShare(page);
   const fx = fixture('ssn-form');
   await open(page, fx);
-  await edit(page).check();
+  await startEditing(page);
   await maskButton(page, 'SSN 1').click();
   await setDelay(page, 300);
   await page.getByRole('button', { name: 'Share', exact: true }).click();
@@ -189,7 +194,7 @@ test('mouse: a click 3 px outside a mask does not toggle it; a click inside does
   test.skip(isMobile, 'mouse only');
   const fx = fixture('ssn-form');
   await open(page, fx);
-  await edit(page).check();
+  await startEditing(page);
   const btn = maskButton(page, 'SSN 1');
   const bb = (await btn.boundingBox())!;
   await page.mouse.click(bb.x - 3, bb.y + bb.height / 2);
@@ -203,7 +208,7 @@ test('a drag that starts on a mask draws a box and leaves that mask as it was', 
   test.skip(isMobile, 'mouse only');
   const fx = fixture('ssn-form');
   await open(page, fx);
-  await edit(page).check();
+  await startEditing(page);
   const name = maskButton(page, 'Name 1');
   const bb = (await name.boundingBox())!;
   await dragScreen(page, bb.x + 10, bb.y + bb.height / 2, bb.x + bb.width + 150, bb.y + bb.height + 90);
@@ -216,7 +221,7 @@ test('a wiggle of more than 6 px inside a mask is a drag, not a tap: nothing tog
   test.skip(isMobile, 'mouse only');
   const fx = fixture('ssn-form');
   await open(page, fx);
-  await edit(page).check();
+  await startEditing(page);
   const name = maskButton(page, 'Name 1');
   const bb = (await name.boundingBox())!;
   await page.mouse.move(bb.x + 10, bb.y + bb.height / 2);
@@ -237,7 +242,7 @@ test('phone: a finger tap a few pixels outside a thin mask still hits it @phone'
   test.skip(!isMobile, 'phone only');
   const fx = fixture('ssn-form');
   await open(page, fx);
-  await page.getByText('Edit', { exact: true }).tap();
+  await edit(page).tap();
   const btn = maskButton(page, 'SSN 1');
   await btn.scrollIntoViewIfNeeded();
   const bb = (await btn.boundingBox())!;
@@ -251,8 +256,8 @@ test('phone: two fingers scroll and zoom the preview in Edit mode instead of dra
   test.skip(!isMobile, 'phone only');
   const fx = fixture('ssn-form');
   await open(page, fx);
-  await page.getByText('Edit', { exact: true }).tap();
-  await expect(edit(page)).toBeChecked();
+  await edit(page).tap();
+  await expect(edit(page)).toHaveText('Commit');
   await page.getByRole('button', { name: 'Zoom in' }).tap();
   await page.getByRole('button', { name: 'Zoom in' }).tap();
   await expect(page.getByTestId('zoom')).toHaveText('200%');
@@ -300,7 +305,7 @@ test('Undo and Redo go to the page they act on, highlight the box and say what t
   await page.goto('/');
   await page.locator('input[type=file]').first().setInputFiles(await threePagePdf());
   await expect(page.getByRole('button', { name: /^Download/ })).toBeVisible({ timeout: HEAVY });
-  await edit(page).check();
+  await startEditing(page);
   await page.getByRole('button', { name: 'Next page' }).click();
   await page.getByRole('button', { name: 'Next page' }).click();
   await expect(page.getByText('Page 3 of 3')).toBeVisible();
@@ -349,7 +354,7 @@ test('no focusable control is hidden from assistive technology; multi-line masks
   test.skip(isMobile, 'desktop');
   const fx = fixture('ssn-form');
   await open(page, fx);
-  await edit(page).check();
+  await startEditing(page);
   const bad = await page.getByTestId('overlay').evaluate((o) => [...o.querySelectorAll('[aria-hidden="true"]')].filter((el) => el.matches('button, [tabindex], a[href], input') || el.querySelector('button, [tabindex], a[href], input')).length);
   expect(bad).toBe(0);
   await expect(maskButton(page, 'Address 1')).toHaveCount(1); // the address spans two lines: one control...
@@ -364,7 +369,7 @@ test('announcements for toggle, draw, delete; focus moves on sensibly after the 
   test.skip(isMobile, 'desktop');
   const fx = fixture('ssn-form');
   await open(page, fx);
-  await edit(page).check();
+  await startEditing(page);
   await maskButton(page, 'SSN 1').click();
   await expect(announcer(page)).toHaveText('SSN is now shown, not masked on page 1');
   await maskButton(page, 'SSN 1').click();
@@ -390,7 +395,7 @@ test('keyboard drawing: N starts a box, arrows move it, Shift+arrows resize it, 
   test.skip(isMobile, 'desktop');
   const fx = fixture('ssn-form');
   await open(page, fx);
-  await edit(page).check();
+  await startEditing(page);
   await page.keyboard.press('n');
   const draft = page.getByTestId('key-draft');
   await expect(draft).toBeVisible();
@@ -441,14 +446,14 @@ test('phone: no background build while Edit mode is on; it starts when Edit is l
   const fx = fixture('ssn-form');
   await open(page, fx);
   await setDelay(page, 50);
-  await page.getByText('Edit', { exact: true }).tap();
+  await edit(page).tap();
   await maskButton(page, 'SSN 1').scrollIntoViewIfNeeded();
   await maskButton(page, 'SSN 1').tap();
   await expect(page.getByTestId('summary')).toContainText('5 items masked');
   await page.waitForTimeout(2600); // longer than the 1.5 s debounce: it would have started by now
   expect((await encodes(page)).started).toBe(0);
   await expect(page.getByTestId('actions')).toHaveAttribute('data-prepared', 'false');
-  await page.getByText('Edit', { exact: true }).tap();
+  await edit(page).tap();
   await waitForPrepared(page);
   expect((await encodes(page)).started).toBeGreaterThan(0);
 });

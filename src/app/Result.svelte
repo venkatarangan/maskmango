@@ -44,6 +44,12 @@
   });
   const label = (key: string) => (key === 'manual' ? 'Drawn boxes' : chipLabel(key, config.categories.find((c) => c.id === key)?.label ?? key));
 
+  // The Edit button turns into Commit while editing: pressing it again ends Edit mode (the edits are already applied).
+  function toggleEdit() {
+    session.edit = !session.edit;
+    session.announce(session.edit ? 'Edit mode on. Press Commit when you are done.' : 'Edits committed. Edit mode off.');
+  }
+
   // Keyboard: E toggles Edit, Ctrl/Cmd+Z undoes, Ctrl/Cmd+Shift+Z (or Ctrl+Y) redoes.
   function onKey(e: KeyboardEvent) {
     if (ui.settingsOpen || e.defaultPrevented) return;
@@ -60,7 +66,7 @@
       session.redo();
     } else if (!mod && !e.altKey && key === 'e') {
       e.preventDefault();
-      session.edit = !session.edit;
+      toggleEdit();
     }
   }
 </script>
@@ -73,7 +79,7 @@
 
   <div class="summary" data-testid="summary">
     {#if total === 0}
-      <p><strong>No personal info was found.</strong> Check the preview before you share it: detection is best effort. Turn on Edit to draw a mask yourself.</p>
+      <p><strong>No personal info was found.</strong> Check the preview before you share it: detection is best effort. Press Edit to draw a mask yourself.</p>
     {:else}
       <p><strong>{masked === 0 ? 'Nothing is masked right now' : maskedSummary(masked)}:</strong></p>
       <ul class="chips">
@@ -103,10 +109,10 @@
       <input type="checkbox" role="switch" bind:checked={session.showOriginal} />
       <span>Show original</span>
     </label>
-    <label class="switch" title="Press E">
-      <input type="checkbox" role="switch" bind:checked={session.edit} aria-keyshortcuts="E" />
-      <span>Edit</span>
-    </label>
+    <button type="button" class="btn edit-btn" class:committing={session.edit} title={session.edit ? 'Finish editing (E)' : 'Edit the masks (E)'} aria-keyshortcuts="E" data-testid="edit-toggle" onclick={toggleEdit}>
+      <Icon name={session.edit ? 'check' : 'edit'} />
+      {session.edit ? 'Commit' : 'Edit'}
+    </button>
   </div>
 
   <div class="toolbar tools" role="toolbar" aria-label="Editing and zoom">
@@ -121,7 +127,7 @@
 
   {#if session.editing}
     <p class="hint edit-hint" role="status">
-      Edit mode: tap a mask to show it (dashed outline) and again to mask it. Drag on the page to draw a new mask, even from on top of another one. Two fingers scroll and zoom the page. From the keyboard, press N for a new box, move it with the arrow keys, resize it with Shift and the arrows, Enter to keep it, Escape to cancel. Press E to leave.
+      Edit mode: tap a mask to show it (dashed outline) and again to mask it. Drag on the page to draw a new mask, even from on top of another one. Two fingers scroll and zoom the page. From the keyboard, press N for a new box, move it with the arrow keys, resize it with Shift and the arrows, Enter to keep it, Escape to cancel. Press Commit (or E) when you are done.
     </p>
   {/if}
 

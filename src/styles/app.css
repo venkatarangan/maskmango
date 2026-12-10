@@ -19,6 +19,12 @@
   line-height: 22px;
   text-align: center;
 }
+.lede.intro {
+  font-weight: 500;
+}
+.lede.intro + .lede {
+  margin-top: -8px;
+}
 
 .dropzone {
   display: flex;
@@ -351,6 +357,25 @@
   .result .actions .btn {
     flex: 1 1 100%;
   }
+  /* the sticky bar under the preview: two buttons a row, so it stays short */
+  .result.review .actions {
+    gap: 8px;
+    padding-top: 8px;
+  }
+  .result.review .actions .btn {
+    flex: 1 1 calc(50% - 4px);
+    min-width: 0;
+    min-height: 40px;
+    padding: 0 10px;
+    gap: 6px;
+    white-space: nowrap;
+  }
+}
+@media (max-width: 360px) {
+  /* "Double-check" fits on one line without its icon */
+  .result.review .actions .btn-outlined .icon {
+    display: none;
+  }
 }
 
 /* ---- Review (Phase 2): viewer, mask boxes, edit tools, double-check ---- */
@@ -397,11 +422,40 @@ button.chip:focus-visible,
 .edit-hint {
   max-width: 640px;
 }
+/* Edit / Commit: a soft mango button that turns solid while editing, so finishing is the obvious next step */
+.btn.edit-btn {
+  min-height: 40px;
+  padding: 0 18px;
+  border-color: var(--mango);
+  background: var(--mango-tint);
+  color: var(--mango-ink);
+}
+.btn.edit-btn:hover {
+  box-shadow: var(--elev-1);
+}
+.btn.edit-btn.committing {
+  border-color: var(--commit);
+  background: var(--commit);
+  color: var(--on-commit);
+}
+/* The action buttons stay in reach while the preview is scrolled: pinned to the bottom of the window */
+.result.review .actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 10;
+  width: 100%;
+  margin-inline: auto;
+  padding: 10px 8px max(10px, env(safe-area-inset-bottom));
+  border-top: 1px solid var(--outline);
+  background: var(--bg);
+}
 
 .preview {
   padding: 0;
   display: block;
   overflow: hidden;
+  /* masks, their outlines and handles stack inside the preview, never over the sticky action bar */
+  isolation: isolate;
 }
 .viewport {
   width: 100%;

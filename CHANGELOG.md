@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.5.4 (December 2026)
+
+Review screen and home page.
+
+- Edit is now a button (pencil icon) where the switch was. While you edit it reads Commit (check icon); pressing it ends Edit mode. Edits apply as you make them, and Undo still works afterwards. The E key does the same.
+- The Download, Share, Double-check and Start over buttons stay pinned to the bottom of the window while you scroll the preview; on phones they sit two to a row.
+- Masks and their outlines no longer show through the pinned buttons.
+- On the smallest phones (320-360 px) the app bar shows the logo without the name, so About, Source code and Settings stay on screen.
+- The home page opens with what Mask Mango is, linked to the About page, and mentions Social Security numbers.
+
 ## 0.5.3 (December 2026)
 
 Fixes found on real Aadhaar, eAadhaar, PAN, voter ID and passport scans: fewer masks on the card's own printing, more of the personal details caught.

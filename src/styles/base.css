@@ -10,6 +10,8 @@
   --mango: #ffa41b;
   --on-mango: #1c1b1f;
   --mango-ink: #9a5b00;
+  --commit: #9a5b00;
+  --on-commit: #ffffff;
   --mango-tint: #fff3e0;
   --danger: #b3261e;
   --hover: rgb(28 27 31 / 0.07);
@@ -37,6 +39,9 @@
     --text: #e6e1e5;
     --text-2: #aaa8ae;
     --mango-ink: #ffb74d;
+    /* light, not orange: must not look like the Download button */
+    --commit: #e6e1e5;
+    --on-commit: #1c1b1f;
     --mango-tint: #3a2a10;
     --danger: #f2b8b5;
     --hover: rgb(230 225 229 / 0.1);
@@ -254,5 +259,11 @@ select {
   }
   .appbar nav a {
     padding: 0 8px;
+  }
+}
+/* The smallest phones (320-360 px): the logo alone names the app, so the links and settings stay on screen. */
+@media (max-width: 360px) {
+  .brand span {
+    display: none;
   }
 }

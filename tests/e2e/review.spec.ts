@@ -16,7 +16,12 @@ async function open(page: Page, fx: Fixture) {
   await waitForDraw(page);
 }
 
-const edit = (page: Page) => page.getByRole('switch', { name: 'Edit' });
+// The Edit button reads Commit while editing; pressing it again ends Edit mode.
+const edit = (page: Page) => page.getByTestId('edit-toggle');
+const startEditing = async (page: Page) => {
+  await edit(page).click();
+  await expect(edit(page)).toHaveText('Commit');
+};
 const maskButton = (page: Page, name: string) => page.getByRole('button', { name: `Mask: ${name}` });
 const chip = (page: Page, name: RegExp) => page.locator('.chips').getByRole('button', { name });
 
@@ -49,13 +54,33 @@ const EMPTY: Box = { x: 1150, y: 300, w: 400, h: 120 };
 test('Edit is off by default; E turns it on and off, and masks become buttons only while editing', async ({ page }) => {
   const fx = fixture('ssn-form');
   await open(page, fx);
-  await expect(edit(page)).not.toBeChecked();
+  await expect(edit(page)).toHaveText('Edit');
   await expect(maskButton(page, 'SSN 1')).toHaveCount(0);
   await page.keyboard.press('e');
-  await expect(edit(page)).toBeChecked();
+  await expect(edit(page)).toHaveText('Commit');
   await expect(maskButton(page, 'SSN 1')).toHaveAttribute('aria-pressed', 'true');
   await page.keyboard.press('E');
-  await expect(edit(page)).not.toBeChecked();
+  await expect(edit(page)).toHaveText('Edit');
+  // the button does the same: Edit turns into Commit, and Commit leaves Edit mode keeping the masks
+  await edit(page).click();
+  await expect(edit(page)).toHaveText('Commit');
+  await expect(maskButton(page, 'SSN 1')).toHaveAttribute('aria-pressed', 'true');
+  await edit(page).click();
+  await expect(edit(page)).toHaveText('Edit');
+  await expect(maskButton(page, 'SSN 1')).toHaveCount(0);
+  await expect(page.getByTestId('announcer')).toHaveText(/Edits committed/);
+});
+
+test('the action buttons stay on screen while the page is scrolled', async ({ page }) => {
+  const fx = fixture('ssn-form');
+  await open(page, fx);
+  await page.evaluate(() => window.scrollTo(0, 0));
+  const bar = page.getByTestId('actions');
+  const box = (await bar.boundingBox())!;
+  const vh = page.viewportSize()!.height;
+  expect(box.y + box.height).toBeLessThanOrEqual(vh + 1);
+  expect(box.y).toBeLessThan(vh);
+  await expect(page.getByRole('button', { name: 'Download' })).toBeInViewport();
 });
 
 test('tap a mask to show what is under it, tap again to mask it: the downloaded file follows', async ({ page }) => {
@@ -64,7 +89,7 @@ test('tap a mask to show what is under it, tap again to mask it: the downloaded 
   const ssn = shrink(fx.pii.find((r) => r.category === 'ssn')!.bbox);
   expect(await darkness(page, fx, ssn)).toBeGreaterThan(0.85);
 
-  await edit(page).check();
+  await startEditing(page);
   const btn = maskButton(page, 'SSN 1');
   await btn.click();
   await expect(btn).toHaveAttribute('aria-pressed', 'false');
@@ -98,7 +123,7 @@ test('keyboard: Tab reaches the masks, Space toggles one', async ({ page }) => {
 test('draw a box on an empty area: it is masked in the download; the x deletes it again', async ({ page }) => {
   const fx = fixture('ssn-form');
   await open(page, fx);
-  await edit(page).check();
+  await startEditing(page);
   expect(await darkness(page, fx, EMPTY)).toBeLessThan(0.1);
 
   await drag(page, fx, EMPTY);
@@ -117,7 +142,7 @@ test('draw a box on an empty area: it is masked in the download; the x deletes i
 test('a tiny drag or a plain tap does not create a box; Escape cancels a drag; Delete removes a drawn box from the keyboard', async ({ page }) => {
   const fx = fixture('ssn-form');
   await open(page, fx);
-  await edit(page).check();
+  await startEditing(page);
   const s = await onScreen(page, fx, EMPTY);
   await page.mouse.move(s.x, s.y);
   await page.mouse.down();
@@ -168,7 +193,7 @@ test('undo and redo (keys and buttons) walk back through toggles and drawn boxes
   const fx = fixture('ssn-form');
   await open(page, fx);
   await expect(page.getByRole('button', { name: 'Undo' })).toBeDisabled();
-  await edit(page).check();
+  await startEditing(page);
   await maskButton(page, 'SSN 1').click();
   await drag(page, fx, EMPTY);
   await expect(page.getByTestId('summary')).toContainText('6 items masked'); // -1 +1
@@ -259,7 +284,7 @@ test('Double-check reports what a switched-off category left readable, and "Mask
 test('Double-check does not count a mask you switched off as a leak, and says so', async ({ page }) => {
   const fx = fixture('ssn-form');
   await open(page, fx);
-  await edit(page).check();
+  await startEditing(page);
   await maskButton(page, 'SSN 1').click();
   await maskButton(page, 'Phone 1').click();
   await page.getByRole('button', { name: 'Double-check' }).click();
@@ -281,7 +306,7 @@ test('Ignore dismisses the residuals without changing the file; editing afterwar
   await page.getByRole('button', { name: 'Double-check' }).click();
   const panel = page.getByTestId('verify');
   await expect(panel.getByRole('button', { name: 'Mask these too' })).toBeVisible({ timeout: HEAVY });
-  await edit(page).check();
+  await startEditing(page);
   await maskButton(page, 'Name 1').click();
   await expect(panel).toContainText('You changed the masks after this check');
   await expect(panel.getByRole('button', { name: 'Mask these too' })).toHaveCount(0);
@@ -307,7 +332,7 @@ test('Auto-verify runs in the background after processing and never blocks Downl
 test('editing a multi-page PDF: masks are per page, and the pager keeps the edits', async ({ page }) => {
   const fx = fixture('payslip');
   await open(page, fx);
-  await edit(page).check();
+  await startEditing(page);
   await maskButton(page, 'Email 1').click();
   await expect(page.getByTestId('summary')).toContainText('4 items masked');
   const out = await downloadOutput(page);
@@ -352,8 +377,8 @@ test('phone: tap a mask to show it, and draw a new mask with a finger @phone', a
   test.skip(!isMobile, 'phone only');
   const fx = fixture('ssn-form');
   await open(page, fx);
-  await page.getByText('Edit', { exact: true }).tap();
-  await expect(edit(page)).toBeChecked();
+  await edit(page).tap();
+  await expect(edit(page)).toHaveText('Commit');
   await page.getByTestId('stage').scrollIntoViewIfNeeded();
 
   // tap a detected mask
