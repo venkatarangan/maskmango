@@ -3,6 +3,8 @@
 // showing through a mask.
 import { config, type CategoryId } from '../../config';
 import { detect } from '../detect';
+import { detectReadings } from '../detect/readings';
+import type { Reading } from '../load/passes';
 import { findingBoxes } from '../detect/boxes';
 import type { BBox, Word } from '../detect/types';
 import { unionBox } from '../detect/text';
@@ -31,6 +33,8 @@ export function maxOverlap(box: Rect, rects: Rect[]): number {
 export interface PageAnalysisInput {
   /** Words read from the output page (page pixels). */
   words: Word[];
+  /** The separate readings the words were combined from (see load/passes.ts), when there are several. */
+  readings?: Reading[];
   /** Rects that are masked in the output. */
   masked: Rect[];
   /** Rects of items the user chose to show (switched off). */
@@ -80,7 +84,7 @@ export function analysePage(input: PageAnalysisInput, options: AnalyseOptions): 
   }
 
   // Personal info in the output: all the detectors over the output's words.
-  const found = detect(input.words, { enabled: options.categories, region: options.region });
+  const found = input.readings ? detectReadings(input.readings, input.words, { enabled: options.categories, region: options.region }) : detect(input.words, { enabled: options.categories, region: options.region });
   const byId = new Map(input.words.map((w) => [w.id, w]));
   let excluded = 0;
   for (const f of found.findings) {
@@ -99,4 +103,22 @@ export function analysePage(input: PageAnalysisInput, options: AnalyseOptions): 
     residuals.push({ category: f.category, boxes, bbox: unionBox(boxes), confidence: f.confidence });
   }
   return { residuals, excluded };
+}
+
+// Printed words every card of these kinds carries (headings, field labels, slogans): reading them is expected.
+const PRINTED = /^(government|india|indian|republic|aadhaar|aadhar|income|tax|department|permanent|account|number|name|father|mother|date|birth|signature|address|passport|surname|given|names|nationality|sex|place|issue|expiry|issued|authority|unique|identification|card|digital|signed|male|female|mera|pehchaan|aam|aadmi|adhikar|help|website|download|vid|virtual|enrolment|enrollment|type|file|code|country|holder|valid|govt|sample|specimen|photo|dob|year)s?$/i;
+
+/**
+ * Words of the output page that OCR reads with confidence, are not printed labels or headings, and are not under
+ * a mask the person turned off: readable text that remains. Information only: a count, never a verdict.
+ */
+export function readableRemains(words: Word[], shown: Rect[]): number {
+  let n = 0;
+  for (const w of words) {
+    if ((w.conf ?? 0) < 85 || (w.text.match(/\p{L}/gu) ?? []).length < 4) continue;
+    if (PRINTED.test(w.text.replace(/[^\p{L}]/gu, ''))) continue;
+    if (maxOverlap(w.bbox, shown) >= 0.5) continue;
+    n++;
+  }
+  return n;
 }

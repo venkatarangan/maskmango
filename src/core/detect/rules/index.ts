@@ -15,5 +15,5 @@ import { dob } from './dob';
 import { vehiclePlate } from './vehiclePlate';
 
 export const rules: Rule[] = [aadhaar, pan, passport, ssn, epic, drivingLicence, gstin, ifsc, card, bankAccount, phone, email, dob, vehiclePlate];
-export { findMrz } from './mrz';
+export { analyseMrz, findMrz } from './mrz';
 export type { Rule, RuleHit, RuleContext, ViewKind } from './types';

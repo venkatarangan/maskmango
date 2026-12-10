@@ -7,10 +7,13 @@ import type { BBox } from '../types';
 import { findFrame, lumaOf } from './frame';
 import { area, clampBox, expandFace } from './geometry';
 
-/** The mask for a face: its box grown for hair and chin, or the whole photo frame when it sits in one. */
-export function faceMask(page: AnyCanvas, face: BBox): BBox {
+/**
+ * The mask for a face: its box grown for hair and chin, or the whole photo frame when it sits in one. On a recognised
+ * document page (`document`) the growth is larger: the detector's box is tight and an ID photo shows hair, ears and shoulders.
+ */
+export function faceMask(page: AnyCanvas, face: BBox, document = false): BBox {
   const size = { width: page.width, height: page.height };
-  const mask = expandFace(face, size);
+  const mask = expandFace(face, size, document ? config.vision.scene.face.expandDocument : undefined);
   try {
     // Look for a frame in a window around the mask, in page pixels (no scaling: frames are crisp lines).
     const grow = config.vision.scene.face.frame.grow;
@@ -25,6 +28,10 @@ export function faceMask(page: AnyCanvas, face: BBox): BBox {
     const framed = clampBox({ x: frame.x + x, y: frame.y + y, w: frame.w, h: frame.h }, size);
     // A frame is believable when it is a modest step up from the mask, not a big part of the page.
     if (area(framed) > area(mask) * config.vision.scene.face.frame.maxArea) return mask;
+    // On a document the photo frame IS the photo: the mask is the frame (when it holds the face), not the frame plus a
+    // generous margin that would run up over the emblem or header printed above the photo.
+    const holds = framed.x <= face.x + 1 && framed.y <= face.y + 1 && framed.x + framed.w >= face.x + face.w - 1 && framed.y + framed.h >= face.y + face.h - 1;
+    if (document && holds) return framed;
     const x0 = Math.min(mask.x, framed.x);
     const y0 = Math.min(mask.y, framed.y);
     return { x: x0, y: y0, w: Math.max(mask.x + mask.w, framed.x + framed.w) - x0, h: Math.max(mask.y + mask.h, framed.y + framed.h) - y0 };

@@ -1,5 +1,6 @@
 import type { CategoryId } from '../types';
 import type { HintKind } from '../labels/dictionary';
+import type { DocType } from '../templates';
 
 export type ViewKind = 'line' | 'digits';
 
@@ -15,6 +16,11 @@ export interface RuleContext {
   hint(kind: HintKind, start: number): boolean;
   /** ISO region for phone parsing, e.g. "IN". */
   region: string;
+  /**
+   * The kinds of ID document the page was recognised as (by header words or by structure). Inside one the
+   * rules prefer recall: over-masking a number on an ID card is the safe way to be wrong.
+   */
+  docTypes: ReadonlySet<DocType>;
 }
 
 /**

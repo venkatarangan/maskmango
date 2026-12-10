@@ -116,3 +116,22 @@ describe('mapping back to the page', () => {
     expect(toPage(box(50, 20, 10, 10), { x: 100, y: 200, w: 400, h: 400, scale: 0.5 })).toEqual(box(200, 240, 20, 20));
   });
 });
+
+describe('face mask on a document page (fix 10)', () => {
+  const size = { width: 1000, height: 1000 };
+  it('grows more than on an ordinary photo: +35% wide, +50% up, +25% down', () => {
+    const face = box(400, 400, 100, 100);
+    const photo = expandFace(face, size);
+    const card = expandFace(face, size, config.vision.scene.face.expandDocument);
+    expect(card.w).toBeGreaterThan(photo.w);
+    expect(card.h).toBeGreaterThan(photo.h);
+    expect(card.w / face.w).toBeCloseTo(1.35, 2);
+    expect(face.y - card.y).toBeCloseTo(50, 5);
+    expect(card.y + card.h - (face.y + face.h)).toBeCloseTo(25, 5);
+  });
+  it('stays on the page', () => {
+    const card = expandFace(box(0, 0, 100, 100), size, config.vision.scene.face.expandDocument);
+    expect(card.x).toBe(0);
+    expect(card.y).toBe(0);
+  });
+});

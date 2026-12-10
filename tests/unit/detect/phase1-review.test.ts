@@ -127,7 +127,11 @@ describe('review 10: MRZ lines with OCR garbage in place of "<"', () => {
   it('masks a lone garbled "P" line when passport words are just above it', () => {
     const l1 = 'P(UTOERIKSSON((ANNA(MARIA((((c(((((((((((((((';
     expect(run(['Passport', l1]).findings.filter((x) => x.category === 'passport')).toHaveLength(1);
-    expect(run(['Shopping list', l1]).findings.filter((x) => x.category === 'passport')).toHaveLength(0);
+    // A first line with the "P<" start and country code is an MRZ line by itself, whatever is around it.
+    expect(run(['Shopping list', l1]).findings.filter((x) => x.category === 'passport')).toHaveLength(1);
+    // Without that start (a P and a word), a garbled line needs the passport words.
+    const l2 = 'PXUTOERIKSSONKKKANNAKMARIAKKKKcKKKKKKKKKKKKKKK';
+    expect(run(['Shopping list', l2]).findings.filter((x) => x.category === 'passport')).toHaveLength(0);
   });
   it('does not take a long capitalised sentence for an MRZ', () => {
     const r = run(['THIS IS A VERY LONG HEADING IN CAPITALS WITH MANY WORDS', 'ANOTHER LONG HEADING IN CAPITALS WITH MANY WORDS TOO']);

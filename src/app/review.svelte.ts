@@ -11,6 +11,7 @@ import { isManual, type LastChange, type ReviewItem } from '../core/review/model
 import type { IntRect } from '../core/redact';
 import { chipLabel } from './format';
 import { residualFindings, type Residual, type VerifyReport, type VerifyStage } from '../core/verify';
+import { coverageWarnings, type CoverageWarning } from '../core/verify/coverage';
 import { settings } from './settings.svelte';
 
 export type VerifyState =
@@ -54,6 +55,14 @@ export class ReviewSession {
   private highlightTimer: ReturnType<typeof setTimeout> | undefined;
   private unsubscribe: () => void;
   private disposed = false;
+
+  /** Warnings that a recognised kind of document lacks a masked required field (see core/verify/coverage.ts); follows every edit. */
+  get coverage(): CoverageWarning[] {
+    void this.version;
+    const items = this.doc.model.all().map(({ item }) => ({ category: item.finding.category, masked: item.enabled, field: item.finding.field }));
+    const drawn = this.doc.model.all().filter(({ item }) => item.enabled && isManual(item)).length;
+    return coverageWarnings(this.result.docTypes.flat(), items, drawn);
+  }
 
   constructor(result: ProcessResult) {
     this.result = result;

@@ -86,6 +86,9 @@
         {/each}
       </ul>
     {/if}
+    {#each session.coverage as w (w.docType)}
+      <p class="verify-line warn" role="status" data-testid="coverage-warning"><Icon name="warning" /> {w.text}</p>
+    {/each}
   </div>
 
   <div class="toolbar">

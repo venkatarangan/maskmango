@@ -42,9 +42,11 @@ export function mergeFindings(input: Finding[]): Finding[] {
     for (const h of hits.slice(1)) {
       for (const id of h.ids) target.ids.add(id);
       target.f.confidence = Math.max(target.f.confidence, h.f.confidence);
+      target.f.field ??= h.f.field;
       list.splice(list.indexOf(h), 1);
     }
     for (const id of ids) target.ids.add(id);
+    target.f.field ??= f.field; // a union with the machine-readable lines stays that
     if (f.confidence > target.f.confidence || (f.confidence === target.f.confidence && SOURCE_RANK[f.source] > SOURCE_RANK[target.f.source])) {
       target.f.confidence = f.confidence;
       target.f.source = f.source;

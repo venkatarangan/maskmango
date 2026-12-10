@@ -52,7 +52,7 @@ const baseLabelDefs: LabelDef[] = [
     patterns: ['(?:full|first|last|middle|given|family)\\s*names?(?:\\s*\\(s\\))?', 'sur\\s*name'],
   },
   { id: 'name', kind: 'name', category: 'name', anchored: true, patterns: ['name', 'नाम'], notAfter: ['company', 'bank', 'branch', 'business', 'account', 'file', 'document', 'product', 'item', 'school', 'college', 'university', 'organisation', 'organization', 'domain', 'user', 'host', 'street', 'city', 'place', 'ship', 'trade', 'brand'] },
-  { id: 'name-so', kind: 'name', category: 'name', untilComma: true, maxWords: 5, patterns: ['[sdwc]\\s*/\\s*o', '[sdwc]\\.\\s*o\\.?'] },
+  { id: 'name-so', kind: 'name', category: 'name', untilComma: true, maxWords: 5, patterns: ['[sdwc$]\\s*/\\s*[o0]', '[sdwc]\\.\\s*o\\.?'] },
 
   // ---- address ----
   {

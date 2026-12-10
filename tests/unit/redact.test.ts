@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { padBox, parseHex, redactImageData, boxesForFindings, type IntRect, type RandomFill } from '../../src/core/redact';
+import { padBox, padBoxAvoiding, parseHex, redactImageData, boxesForFindings, type IntRect, type RandomFill } from '../../src/core/redact';
 import { config } from '../../src/config';
 import type { Word } from '../../src/core/detect/types';
 
@@ -105,5 +105,32 @@ describe('boxesForFindings', () => {
     const findings = [{ category: 'pan' as const, wordIds: [1], source: 'rule' as const, confidence: 1 }, { category: 'email' as const, wordIds: [2], source: 'rule' as const, confidence: 1 }];
     expect(boxesForFindings(findings, words, (c) => c === 'pan')).toEqual([words[0].bbox]);
     expect(boxesForFindings(findings, words)).toHaveLength(2);
+  });
+});
+
+describe('padBoxAvoiding (the margin stops at neighbouring printing)', () => {
+  const style = { paddingRatio: 0.15, minPaddingPx: 3 };
+  const page = { width: 400, height: 200 };
+  const box = { x: 100, y: 60, w: 100, h: 14 };
+  it('is padBox when nothing is near', () => {
+    expect(padBoxAvoiding(box, style, page, [])).toEqual(padBox(box, style, page));
+  });
+  it('does not cover a label just above the value', () => {
+    const label = { x: 100, y: 50, w: 60, h: 10 };
+    const r = padBoxAvoiding(box, style, page, [label]);
+    expect(r.y).toBe(59);
+    expect(r.y + r.h).toBe(padBox(box, style, page).y + padBox(box, style, page).h);
+  });
+  it('does not cover the word before it on the line', () => {
+    const before = { x: 62, y: 60, w: 38, h: 14 };
+    expect(padBoxAvoiding(box, style, page, [before]).x).toBe(99);
+  });
+  it('leaves the margin below and to the right alone', () => {
+    const below = { x: 100, y: 77, w: 100, h: 10 };
+    expect(padBoxAvoiding(box, style, page, [below])).toEqual(padBox(box, style, page));
+  });
+  it('never takes away from the box itself', () => {
+    const r = padBoxAvoiding(box, style, page, [{ x: 100, y: 70, w: 100, h: 10 }]);
+    expect(r.y + r.h).toBeGreaterThanOrEqual(box.y + box.h);
   });
 });

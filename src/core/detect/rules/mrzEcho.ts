@@ -1,0 +1,123 @@
+// MRZ echo. A passport prints its holder's number, names and date of birth twice: in the readable zone and
+// in the machine readable lines. OCR often reads the MRZ well and the printed copy badly (or the other way
+// round), so what the MRZ says is searched for everywhere on the page, tolerating a character or two of OCR
+// error, and the finding categories come from the MRZ field. Pure; works on the page's lines.
+import type { Finding, Word } from '../types';
+import type { Line } from '../text';
+import { levenshtein, ocrDistance } from '../fuzzy';
+import type { MrzData } from './mrz';
+
+const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+
+const lettersOf = (t: string) => t.toUpperCase().replace(/[^\p{L}]/gu, '');
+
+/** How far a word may be from an MRZ name token: look-alike swaps only for short names, one edit for longer. */
+const nameTolerance = (len: number) => (len <= 4 ? 0.5 : 1);
+
+/** Digits of a text as OCR may have misread them: look-alike letters turned into digits, everything else dropped. */
+function digitsLoosely(t: string): string {
+  let out = '';
+  for (const c of t.toUpperCase()) {
+    if (c >= '0' && c <= '9') out += c;
+    else if (c === 'O' || c === 'Q' || c === 'D') out += '0';
+    else if (c === 'I' || c === 'L' || c === '|') out += '1';
+    else if (c === 'Z') out += '2';
+    else if (c === 'S') out += '5';
+    else if (c === 'G') out += '6';
+    else if (c === 'B') out += '8';
+  }
+  return out;
+}
+
+/** The printed forms of a YYMMDD date as digit strings (both centuries; day-month-year order). */
+export function dobTargets(yymmdd: string): string[] {
+  const yy = yymmdd.slice(0, 2);
+  const mm = yymmdd.slice(2, 4);
+  const dd = yymmdd.slice(4, 6);
+  return ['19', '20'].map((c) => `${dd}${mm}${c}${yy}`);
+}
+
+const isCapsWord = (w: Word) => {
+  const l = lettersOf(w.text);
+  return l.length >= 2 && w.text.replace(/[^\p{L}]/gu, '') === w.text.replace(/[^\p{L}]/gu, '').toUpperCase() && !/\d/.test(w.text);
+};
+
+export function mrzEcho(lines: Line[], data: MrzData[], enabled: (category: string) => boolean): Finding[] {
+  const skip = new Set(data.flatMap((d) => d.lines));
+  const findings: Finding[] = [];
+  const nameTokens = new Set<string>();
+  const numbers = new Set<string>();
+  const dobs = new Set<string>();
+  for (const d of data) {
+    for (const t of [...(d.surname ? d.surname.split(' ') : []), ...d.given]) if (t.length >= 3) nameTokens.add(t);
+    if (d.docNumber && d.docNumber.length >= 6) numbers.add(d.docNumber.toUpperCase());
+    if (d.dob) for (const t of dobTargets(d.dob)) dobs.add(t);
+  }
+  if (!nameTokens.size && !numbers.size && !dobs.size) return findings;
+
+  lines.forEach((line, li) => {
+    if (skip.has(li)) return;
+    const words = line.words;
+    const claimed = new Set<number>();
+
+    // Date of birth: a word, or two or three words that together read as the date (31 12 1990, 31 DEC 1990).
+    if (dobs.size && enabled('dob')) {
+      for (let size = 1; size <= 3; size++) {
+        for (let i = 0; i + size <= words.length; i++) {
+          const win = words.slice(i, i + size);
+          if (win.some((_, k) => claimed.has(i + k))) continue;
+          const text = win.map((w) => w.text).join(' ');
+          let digits = digitsLoosely(text);
+          if (size === 3) {
+            const mon = MONTHS.indexOf(lettersOf(win[1].text).slice(0, 3));
+            if (mon >= 0) digits = digitsLoosely(win[0].text) + String(mon + 1).padStart(2, '0') + digitsLoosely(win[2].text);
+          }
+          if (digits.length < 7 || digits.length > 9) continue;
+          if ([...dobs].some((t) => levenshtein(digits, t, 1) <= 1)) {
+            win.forEach((_, k) => claimed.add(i + k));
+            findings.push({ category: 'dob', wordIds: win.map((w) => w.id), source: 'rule', confidence: 0.85 });
+          }
+        }
+      }
+    }
+
+    // Document number: one word of about the right length, within an edit (look-alikes are cheap).
+    if (numbers.size && enabled('passport')) {
+      words.forEach((w, i) => {
+        if (claimed.has(i)) return;
+        const t = w.text.toUpperCase().replace(/[^A-Z0-9]/g, '');
+        if (t.length < 6 || t.length > 11) return;
+        for (const n of numbers) if (Math.abs(t.length - n.length) <= 1 && ocrDistance(t, n) <= 1) {
+          claimed.add(i);
+          findings.push({ category: 'passport', wordIds: [w.id], source: 'rule', confidence: 0.85 });
+          return;
+        }
+      });
+    }
+
+    // Names: a word close to a name in the MRZ marks its whole run of capital-letter words (a father's name
+    // shares the surname and a given name, but has words of its own).
+    if (nameTokens.size && enabled('name')) {
+      const hit = words.map((w, i) => {
+        if (claimed.has(i)) return false;
+        // letters, plus up to two digits OCR may have read for look-alike letters (ER1KSSON)
+        const l = w.text.toUpperCase().replace(/[^A-Z0-9]/g, '');
+        if (l.length < 3 || (l.match(/\d/g) ?? []).length > 2 || lettersOf(w.text).length < 3) return false;
+        for (const t of nameTokens) if (Math.abs(l.length - t.length) <= 1 && ocrDistance(l, t) <= nameTolerance(t.length)) return true;
+        return false;
+      });
+      const gapMax = Math.max(8, line.height * 1.5);
+      for (let i = 0; i < words.length; i++) {
+        if (!hit[i]) continue;
+        let a = i;
+        let b = i;
+        while (a > 0 && isCapsWord(words[a - 1]) && !claimed.has(a - 1) && words[a].bbox.x - (words[a - 1].bbox.x + words[a - 1].bbox.w) <= gapMax) a--;
+        while (b < words.length - 1 && isCapsWord(words[b + 1]) && !claimed.has(b + 1) && words[b + 1].bbox.x - (words[b].bbox.x + words[b].bbox.w) <= gapMax) b++;
+        for (let k = a; k <= b; k++) claimed.add(k);
+        i = b;
+        findings.push({ category: 'name', wordIds: words.slice(a, b + 1).map((w) => w.id), source: 'rule', confidence: 0.8 });
+      }
+    }
+  });
+  return findings;
+}

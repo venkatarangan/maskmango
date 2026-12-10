@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.5.0 (December 2026)
+
+Better ID documents: Aadhaar, PAN and passport pages that were only partly masked are now caught, including low-resolution, soft and skewed pictures.
+
+- Passport machine-readable lines: the first line is accepted for any document code and issuer (not just `P<`), a second line is found from its structure even when OCR garbles the first, and TD1 and TD2 layouts are read. The passport number, surname, given names and date of birth from those lines are looked for elsewhere on the page (fuzzy, tolerant of look-alike characters) and masked wherever they are printed. The lines get a slightly larger margin, because the mask must cover all of the small type.
+- Document type from structure, not only from a header: a card whose header OCR failed is still recognised by its number layout, PIN code, MRZ, QR and labels. A loosened PAN header and fuzzy header keywords. On a recognised card validation prefers recall: a 12-digit number that fails the Verhoeff check, a loosely read date, or a misspelt label is still masked.
+- PAN cards, old and new layouts: name, father's name and date of birth by position, including a date OCR could not read (the line under the father's name).
+- Aadhaar front without a readable header: the name lines are found below the colour banner; lines wider than 60 percent of the card are rejected. Aadhaar back: the address block, including a Hindi block above the English one, is found without running into the QR code. A Virtual ID mask includes its "VID" label.
+- QR codes and barcodes are located without decoding (finder patterns, square texture, parallel bars) when zxing reads nothing, so a soft or small code is still masked. Used where a code is expected (Aadhaar, PAN).
+- Faces on a document: the mask grows to hair, ears and shoulders (35 percent wider, 50 percent up, 25 percent down) or to the photo frame, never above the colour header band. Small pictures are enlarged before face detection.
+- Tighter, steadier boxes: weak, far-away words are dropped from a mask, absurdly wide OCR word boxes are repaired, and each box on a recognised card is fitted to its ink (cut down when too tall, grown when too short). The margin around a mask stops at the label above or beside it, and is capped to about one line.
+- OCR passes: English alone first, then a separate English plus selected languages pass, with the findings joined. Enabling Hindi can no longer lose a finding the English-only run had. Small pictures are also read at 2x and with a contrast pass.
+- A label line ("Employee ID: 0042") is no longer taken as the value of a name label whose own value could not be read.
+- Coverage check: each recognised document type has expected fields (for example Aadhaar front: number, name, date of birth, photo). When one is missing a warning appears in the result summary and in Double-check, and drawing a box counts as filling a gap. Double-check also reports how many readable words remain outside the masks, as information.
+- Tests: synthetic-layout unit tests for each of the above (MRZ forms, echo, structural types, fuzzy labels, PAN layouts, tight boxes, readings, a generated QR code for the locator, snapping, banner and layout steps, coverage warnings), 601 in all. `npm run test:local` checks eight real ID samples and three photos against a private expected-regions file.
+
 ## 0.4.0 (December 2026)
 
 Everyday photos (Phase 3.5): people, number plates and small print on signs, not just ID cards.

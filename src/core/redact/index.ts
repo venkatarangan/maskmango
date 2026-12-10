@@ -36,12 +36,38 @@ export function parseHex(hex: string): [number, number, number] {
 
 /** The box grown by its padding, rounded outwards to whole pixels and kept inside the page. */
 export function padBox(box: BBox, style: Pick<RedactStyle, 'paddingRatio' | 'minPaddingPx'>, bounds: { width: number; height: number }): IntRect {
-  const pad = Math.max(style.minPaddingPx, style.paddingRatio * box.h);
+  // a margin is about one line's worth: a tall block (an address) does not get a tall one that would run over its neighbours
+  const pad = Math.max(style.minPaddingPx, Math.min(style.paddingRatio * box.h, style.minPaddingPx * 2));
   const x0 = Math.max(0, Math.floor(box.x - pad));
   const y0 = Math.max(0, Math.floor(box.y - pad));
   const x1 = Math.min(bounds.width, Math.ceil(box.x + box.w + pad));
   const y1 = Math.min(bounds.height, Math.ceil(box.y + box.h + pad));
   return { x: x0, y: y0, w: Math.max(0, x1 - x0), h: Math.max(0, y1 - y0) };
+}
+
+/**
+ * padBox, but the margin does not reach back over the printing ABOVE or to the LEFT of the box: that is where a field's
+ * label stands (a caption above a value, "Name:" before it), and a label is not what is being masked. Below and to the
+ * right the margin is free (the next line is usually further away, and loose OCR boxes need the room).
+ * `others` are the boxes of the words that are not part of what is masked.
+ */
+export function padBoxAvoiding(box: BBox, style: Pick<RedactStyle, 'paddingRatio' | 'minPaddingPx'>, bounds: { width: number; height: number }, others: BBox[]): IntRect {
+  const r = padBox(box, style, bounds);
+  let { x, y } = r;
+  const x1 = r.x + r.w;
+  const y1 = r.y + r.h;
+  for (const o of others) {
+    const ox1 = o.x + o.w;
+    const oy1 = o.y + o.h;
+    // only words the margin reaches into, and that are not under the box itself
+    if (ox1 <= x || o.x >= x1 || oy1 <= y || o.y >= y1) continue;
+    const inX = Math.min(ox1, box.x + box.w) - Math.max(o.x, box.x);
+    const inY = Math.min(oy1, box.y + box.h) - Math.max(o.y, box.y);
+    if (inX > 0 && inY > 0) continue;
+    if (inX > 0 && oy1 <= box.y + 1) y = Math.max(y, Math.ceil(Math.max(oy1, box.y) - 1)); // a caption right above: one pixel of margin (OCR boxes of small print are loose)
+    else if (inY > 0 && ox1 <= box.x + 1) x = Math.max(x, Math.ceil(Math.max(ox1, box.x) - 1)); // a label before it on the line: likewise
+  }
+  return { x, y, w: Math.max(0, x1 - x), h: Math.max(0, y1 - y) };
 }
 
 export type RandomFill = (buf: Uint8Array) => void;

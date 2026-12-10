@@ -49,6 +49,12 @@
       {/if}
       {#each failed as c (c.text)}<p class="verify-line warn" role="alert"><Icon name="warning" /> {c.text}</p>{/each}
     {/if}
+    {#each session.coverage as w (w.docType)}
+      <p class="verify-line warn" data-testid="verify-coverage"><Icon name="warning" /> {w.text}</p>
+    {/each}
+    {#if r.readable > 0}
+      <p class="hint" data-testid="verify-readable">Readable text remains in {r.readable === 1 ? '1 place' : `${r.readable} places`} in the output (printed labels and headings are expected). Look through the preview to be sure none of it is personal.</p>
+    {/if}
     {#if v.maskedAdded > 0 && v.maskedAddedVersion === session.version}
       <p class="verify-line ok"><Icon name="check" /> Added {v.maskedAdded === 1 ? '1 mask' : `${v.maskedAdded} masks`}. Your download now includes {v.maskedAdded === 1 ? 'it' : 'them'}.</p>
     {/if}

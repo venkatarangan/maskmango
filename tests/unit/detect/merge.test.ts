@@ -38,10 +38,32 @@ describe('mergeFindings', () => {
 describe('findingBoxes', () => {
   it('gives one box per line, covering the words on that line', () => {
     const words = layout(['aaa bbb', 'ccc ddd', 'eee']);
-    const boxes = findingBoxes(f('address', [words[1].id, words[2].id, words[3].id]), words);
+    const boxes = findingBoxes(f('name', [words[1].id, words[2].id, words[3].id]), words);
     expect(boxes).toHaveLength(2);
     expect(boxes[0]).toEqual({ x: words[1].bbox.x, y: words[1].bbox.y, w: words[1].bbox.w, h: words[1].bbox.h });
     expect(boxes[1].w).toBe(words[3].bbox.x + words[3].bbox.w - words[2].bbox.x);
+  });
+  it('masks the lines of an address as one block, ragged ends and line gaps included', () => {
+    const words = layout(['12 Fake Street', 'Town', 'Testville 560001']);
+    const boxes = findingBoxes(f('address', words.map((w) => w.id)), words);
+    expect(boxes).toHaveLength(1);
+    expect(boxes[0].y).toBe(words[0].bbox.y);
+    expect(boxes[0].y + boxes[0].h).toBe(words[words.length - 1].bbox.y + words[words.length - 1].bbox.h);
+    expect(boxes[0].w).toBe(Math.max(...words.map((w) => w.bbox.x + w.bbox.w)) - Math.min(...words.map((w) => w.bbox.x)));
+  });
+  it('keeps address lines that are far apart as separate blocks', () => {
+    const words = layout(['12 Fake Street', { text: 'Testville 560001', y: 300 }]);
+    expect(findingBoxes(f('address', words.map((w) => w.id)), words)).toHaveLength(2);
+  });
+  it('leaves out an unsure speck far from the value it sits beside (a hologram, a banner)', () => {
+    const words = layout(['RAHUL GUPTA']);
+    const speck = { id: 99, text: 'F', bbox: { x: 400, y: 20, w: 5, h: 30 }, line: 0, conf: 30 };
+    const boxes = findingBoxes(f('name', [...words.map((w) => w.id), 99]), [...words, speck]);
+    expect(boxes).toHaveLength(1);
+    expect(boxes[0].w).toBe(110);
+    // ...but a word with no confidence figure (a PDF text layer) or a confident one is never dropped
+    const far = { ...speck, conf: 95, bbox: { x: 400, y: 20, w: 50, h: 20 }, text: 'KUMAR' };
+    expect(findingBoxes(f('name', [...words.map((w) => w.id), 99]), [...words, far])[0].w).toBeGreaterThan(300);
   });
   it('returns the box of a box finding', () => {
     const box = { x: 1, y: 2, w: 3, h: 4 };

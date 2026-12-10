@@ -4,6 +4,7 @@
 import { config } from '../../../config';
 import type { BBox, Finding, Word } from '../types';
 import { lineView, unionBox, type Line, type TextView } from '../text';
+import { allowedEdits, ocrDistance, squashLoose } from '../fuzzy';
 import { labelDefs, type HintKind, type LabelDef } from './dictionary';
 
 export interface LabelOcc {
@@ -34,7 +35,7 @@ function wordsCovering(view: TextView, start: number, end: number): [number, num
 }
 
 /** All labels in one line, longest match winning where they overlap ("Father's Name" over "Name"). */
-export function findLabelsInLine(line: Line, view: TextView = lineView(line)): LabelOcc[] {
+export function findLabelsInLine(line: Line, view: TextView = lineView(line), fuzzy = false): LabelOcc[] {
   const raw: (LabelOcc & { order: number })[] = [];
   compiled.forEach(({ def, regexes }, order) => {
     for (const re of regexes) {
@@ -66,7 +67,53 @@ export function findLabelsInLine(line: Line, view: TextView = lineView(line)): L
     void _o;
     kept.push(rest);
   }
+  if (fuzzy) kept.push(...fuzzyLabelsInLine(line, view, kept));
   return kept.sort((a, b) => a.start - b.start);
+}
+
+/**
+ * Labels OCR garbled by a character ("Mame" for Name, "DOR" or "D0B" for DOB, "Fathers"). Only looked for on
+ * pages recognised as an ID document, where a wrongly accepted label costs little and a missed one costs a name.
+ * Each entry names a label definition and the squashed spellings it is compared with.
+ */
+const FUZZY_LABELS: { id: string; forms: string[] }[] = [
+  { id: 'name', forms: ['name'] },
+  { id: 'name-relation', forms: ['fathersname', 'mothersname', 'husbandsname', 'spousename', 'nameoffather', 'nameofmother', 'guardiansname', 'holdersname', 'fathers', 'mothers'] },
+  { id: 'name-parts', forms: ['surname', 'givenname', 'givennames', 'firstname', 'lastname', 'fullname'] },
+  { id: 'h-dob', forms: ['dob', 'dateofbirth', 'birthdate', 'yearofbirth'] },
+  { id: 'address', forms: ['address', 'permanentaddress', 'presentaddress'] },
+  { id: 'h-pan', forms: ['permanentaccountnumber'] },
+  { id: 'h-aadhaar', forms: ['vid', 'aadhaar', 'aadhar'] },
+  { id: 'h-passport', forms: ['passportno', 'passportnumber'] },
+  { id: 'sex', forms: ['gender'] },
+];
+const defById = new Map(labelDefs.map((d) => [d.id, d]));
+
+/** Edit budget for a fuzzy label: 4-letter labels only tolerate a look-alike swap (Mame/Name, not Same/Name). */
+const fuzzyLimit = (form: string) => (form.length <= 4 ? 0.5 : allowedEdits(form.length));
+
+function fuzzyLabelsInLine(line: Line, view: TextView, exact: LabelOcc[]): LabelOcc[] {
+  const out: LabelOcc[] = [];
+  const n = line.words.length;
+  for (let i = 0; i < n; i++) {
+    for (let size = 1; size <= 3 && i + size <= n; size++) {
+      const sq = squashLoose(line.words.slice(i, i + size).map((w) => w.text).join(' '));
+      if (sq.length < 3) continue;
+      for (const { id, forms } of FUZZY_LABELS) {
+        const def = defById.get(id);
+        if (!def) continue;
+        const form = forms.find((f) => Math.abs(f.length - sq.length) <= 1 && sq !== f && ocrDistance(sq, f) <= fuzzyLimit(f));
+        if (!form) continue;
+        const start = view.wordAt.indexOf(i);
+        const end = view.wordAt.lastIndexOf(i + size - 1) + 1;
+        if (start < 0 || end <= start) continue;
+        if (exact.some((k) => start < k.end && k.start < end) || out.some((k) => start < k.end && k.start < end)) continue;
+        if (!acceptable(def, view.text, start, end, i, line)) continue;
+        out.push({ def, line: line.index, start, end, firstWord: i, lastWord: i + size - 1, bbox: unionBox(line.words.slice(i, i + size).map((w) => w.bbox)) });
+      }
+    }
+  }
+  return out;
 }
 
 function acceptable(def: LabelDef, text: string, start: number, end: number, firstWord: number, line: Line): boolean {
@@ -93,9 +140,9 @@ export interface LabelIndex {
   hint(kind: HintKind, lineIndex: number, wordIndex: number): boolean;
 }
 
-export function buildLabelIndex(lines: Line[]): LabelIndex {
+export function buildLabelIndex(lines: Line[], options: { fuzzy?: boolean } = {}): LabelIndex {
   const views = lines.map((l) => lineView(l));
-  const labels = lines.map((l, i) => findLabelsInLine(l, views[i]));
+  const labels = lines.map((l, i) => findLabelsInLine(l, views[i], options.fuzzy === true));
   return {
     lines,
     views,
@@ -135,7 +182,7 @@ function takeWords(line: Line, from: number, opts: { stopX?: number; maxWords?: 
   return out;
 }
 
-const isSeparatorOnly = (t: string) => /^[:\-–—.=|/]+$/.test(t);
+const isSeparatorOnly = (t: string) => /^[^\p{L}\p{N}]+$/u.test(t);
 
 /** The words that follow a label on its own line (after the label itself and any ":" or "-"). */
 function sameLineValue(idx: LabelIndex, occ: LabelOcc, next: LabelOcc | undefined): Word[] {
@@ -144,7 +191,7 @@ function sameLineValue(idx: LabelIndex, occ: LabelOcc, next: LabelOcc | undefine
   // A word that holds both the label and the value ("Name:Test") counts as value.
   let from = occ.lastWord + 1;
   const lastCharOfLabelWord = occ.lastWord >= 0 ? view.wordAt.lastIndexOf(occ.lastWord) : -1;
-  if (lastCharOfLabelWord >= occ.end && /[^\s:\-–—.=|/]/.test(view.text.slice(occ.end, lastCharOfLabelWord + 1))) from = occ.lastWord;
+  if (lastCharOfLabelWord >= occ.end && /[\p{L}\p{N}]/u.test(view.text.slice(occ.end, lastCharOfLabelWord + 1))) from = occ.lastWord;
   const words = takeWords(line, from, { stopX: next ? line.words[next.firstWord].bbox.x : undefined });
   // "Surname / Nom": what follows a "/" is the label's translation, so the value is on the next line.
   if (words.length && /^\/+$/.test(words[0].text) && !/[:]/.test(view.text.slice(occ.end))) return [];
@@ -160,7 +207,11 @@ function belowLine(idx: LabelIndex, occ: LabelOcc): Line | null {
     const gap = l.bbox.y - (lab.bbox.y + lab.bbox.h);
     if (gap > lab.height * 2.5) return null;
     if (l.bbox.y + l.bbox.h <= lab.bbox.y + lab.bbox.h) continue; // same row (a column neighbour)
-    if (l.words.some((w) => hOverlap(w.bbox, { ...occ.bbox, x: occ.bbox.x - lab.height, w: occ.bbox.w + lab.height * 2 }))) return l;
+    if (l.words.some((w) => hOverlap(w.bbox, { ...occ.bbox, x: occ.bbox.x - lab.height, w: occ.bbox.w + lab.height * 2 }))) {
+      // a line with a label of its own ("Employee ID: 0042") is the next field, not the value of this one
+      if (l.words.some((w) => /[A-Za-z\p{L}][:：]$/u.test(w.text.trim()))) return null;
+      return l;
+    }
   }
   return null;
 }
@@ -200,6 +251,13 @@ const COUNTRY = '(?:india|usa|u\\.s\\.a?\\.?|us|united\\s+states(?:\\s+of\\s+ame
 const PIN_OR_ZIP_AT_END = new RegExp(`(?<![\\d-])(?:\\d{6}|\\d{3}\\s\\d{3}|\\d{5}(?:-\\d{4})?)[.,;]?(?:[\\s,]+${COUNTRY}[.,;]?)?\\s*$`, 'iu');
 const endsWithPin = (words: Word[]) => PIN_OR_ZIP_AT_END.test(words.map((w) => w.text).join(' '));
 
+/** A line without the unsure words (confidence under 40, not digits) trailing it: OCR junk after the PIN must not hide it. */
+function withoutJunkTail(words: Word[]): Word[] {
+  let end = words.length;
+  while (end > 1 && (words[end - 1].conf ?? 100) < 40 && !/\d{3,}/.test(words[end - 1].text)) end--;
+  return end === words.length ? words : words.slice(0, end);
+}
+
 /**
  * Address: the rest of the label's line, then following lines until a line that ends in a PIN/ZIP, a
  * gap or the cap. A number in the middle of a line ("Flat 10001, MG Road", "123456 Main Street") does
@@ -210,7 +268,7 @@ function collectAddress(idx: LabelIndex, occ: LabelOcc, next: LabelOcc | undefin
   const { addressMaxLines, addressLineGapFactor } = config.detect;
   const out: Word[] = [];
   const startLine = idx.lines[occ.line];
-  const first = firstLine ?? sameLineValue(idx, occ, next);
+  const first = withoutJunkTail(firstLine ?? sameLineValue(idx, occ, next));
   let linesTaken = 0;
   let prev = startLine;
   if (first.length) {
@@ -226,7 +284,7 @@ function collectAddress(idx: LabelIndex, occ: LabelOcc, next: LabelOcc | undefin
     // A new labelled field ends the address.
     const lead = idx.labels[j].find((o) => o.firstWord === 0 && o.def.kind !== 'address');
     if (lead) break;
-    const words = takeWords(l, 0, { minX });
+    const words = withoutJunkTail(takeWords(l, 0, { minX }));
     if (!words.length) break;
     out.push(...words);
     linesTaken++;

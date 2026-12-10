@@ -1,11 +1,21 @@
-// Card templates: recognise the kind of document by its keywords, then apply layout rules that labels
-// alone cannot express (a name printed above the date of birth, the first lines below a header).
-// Everything here is data plus three small interpreters, so adding a card means adding an entry.
+// Card templates: recognise the kind of document, then apply layout rules that labels alone cannot express
+// (a name printed above the date of birth, the first lines below a header).
+//
+// A document is recognised by its header words (matched loosely: OCR garbles a letter or two) OR by its
+// STRUCTURE, because on low-resolution scans and phone photos the header is often unreadable while the
+// numbers and the layout survive: an MRZ means a passport, a 4-4-4 number with a date and a gender word means
+// the front of an Aadhaar card, a relation prefix (S/O) with a PIN code and a 4-4-4 number means its back, a
+// PAN-shaped token with tax-department words means a PAN card.
+// Everything here is data plus small interpreters, so adding a card means adding an entry.
 import type { Finding, Word } from '../types';
-import { valueAfter, type LabelIndex } from '../labels/engine';
+import { valueAfter, type LabelIndex, type LabelOcc } from '../labels/engine';
 import type { CategoryId } from '../types';
 import { genderWordsPattern, regionalLabels } from '../labels/regional';
 import { normaliseText } from '../normalise';
+import { fuzzyIncludes, ocrDistance, squashLoose } from '../fuzzy';
+import { numericForm, wordsInRange, type Line, type TextView } from '../text';
+import { tightWords } from '../boxes';
+import { matchTd3Line2 } from '../rules/mrz';
 
 /** Date-of-birth wordings in every supported language, as one alternation (spaces match any whitespace). */
 const REGIONAL_DOB = regionalLabels.flatMap((r) => r.fields.dob).map((w) => normaliseText(w).replace(/\s+/g, '\\s*')).join('|');
@@ -15,20 +25,41 @@ const GENDER_WORD = new RegExp(`(?<![\\p{L}\\p{M}])(?:male|female|transgender|${
 
 export type DocType = 'aadhaar-front' | 'aadhaar-back' | 'pan' | 'passport' | 'voter';
 
+/** What the page is searched for besides its text (the MRZ is found by its own detector). */
+export interface DocEvidence {
+  mrz?: boolean;
+}
+
+/** Lines and their text: all the template detection needs (a LabelIndex fits). */
+export interface PageText {
+  lines: Line[];
+  views: TextView[];
+}
+
+/** A line of the page that matches `anchor`: a pattern on its text, or a test on it. */
+type Anchor = RegExp | ((text: string) => boolean);
+const matches = (anchor: Anchor, text: string) => (typeof anchor === 'function' ? anchor(text) : anchor.test(text));
+
 type TemplateRule =
-  /** The line(s) directly above the line matching `anchor`. */
-  | { kind: 'above'; anchor: RegExp; category: CategoryId; maxLines: number }
+  /** The line(s) directly above the first line matching `anchor`. */
+  | { kind: 'above'; anchor: Anchor; category: CategoryId; maxLines: number }
   /** The first `count` text lines below the header, unless a labelled name was already found. */
   | { kind: 'afterHeader'; header: RegExp; category: CategoryId; count: number; unlessLabelled: boolean }
   /** The value of a label that the general dictionary does not know. */
   | { kind: 'label'; label: RegExp; category: CategoryId; as: 'name' | 'value'; maxWords?: number; includeMatch?: boolean }
   /** An address block that starts at a line matching `start` (inclusive) and runs to the PIN/ZIP line. */
-  | { kind: 'addressFrom'; start: RegExp };
+  | { kind: 'addressFrom'; start: RegExp }
+  /** An address block that ends at a line holding a PIN code (labelled or not) and reaches up over the lines above it. */
+  | { kind: 'addressUpTo'; pin: RegExp; maxLines: number }
+  /** A line that holds nothing but a date: on these cards that is the date of birth. */
+  | { kind: 'dateLine'; category: CategoryId }
+  /** A date anywhere on the card, except on lines that say it is an issue or print date. */
+  | { kind: 'dateAnywhere'; category: CategoryId };
 
 export interface Template {
   id: DocType;
-  /** Every group must match at least one pattern somewhere on the page (case-insensitive). */
-  detect: RegExp[][];
+  /** Is this page a document of this kind? */
+  detect: (facts: PageFacts) => boolean;
   /** Header and boilerplate lines that are never a name. */
   boilerplate: RegExp;
   rules: TemplateRule[];
@@ -37,44 +68,128 @@ export interface Template {
 const GOV = /government\s+of\s+india|govt\.?\s+of\s+india|भारत\s*सरकार|unique\s+identification|authority\s+of\s+india|aadhaar|aadhar|आधार|uidai|income\s+tax|permanent\s+account|आयकर|election\s+commission|passport|republic\s+of\s+india/i;
 const FIELD_LABELS = /date\s+of\s+birth|\bdob\b|year\s+of\s+birth|signature|father|mother|\bname\b|address|sex|gender|male|female|जन्म|पता|card|number|help@|www\.|\.gov|\.in\b/i;
 
+/** S/O, D/O, W/O, C/O as OCR reads them ("$/0:"). */
+export const RELATION_PREFIX = /(?:^|\s)(?:c\s*\/\s*o|s\s*\/\s*o|d\s*\/\s*o|w\s*\/\s*o|\$\s*\/\s*[o0])(?![\p{L}])/iu;
+const PIN6 = /(?<!\d)\d{6}(?!\d)|(?<!\d)\d{3}\s\d{3}(?!\d)/;
+const DATE_LIKE = /(?<![\d/.-])\d{2}[/.\- ]?\d{2}[/.\- ]?\d{4}(?![\d])/;
+/** A date with at least one real separator (a bare run of digits could be a number). */
+const DATE_SEPARATED = /(?<![\d/.-])\d{2}(?:[/.\-]\s*\d{2}[/.\- ]?|\s?\d{2}[/.\-])\d{4}(?![\d])/;
+const DATE_ONLY = /^[^\p{L}\p{N}]*\d{2}\s*[/.\-]?\s*\d{2}\s*[/.\-]?\s*\d{4}[^\p{L}\p{N}]*$/u;
+const PAN_TOKEN = /(?<![A-Za-z0-9])[A-Z]{5}\d{4}[A-Z](?![A-Za-z0-9])/;
+
+// ---- what is on the page ----
+
+export interface PageFacts {
+  text: string;
+  lines: string[];
+  /** Fuzzy keyword test over the page's lines (each line squashed to its letters). */
+  has(...keywords: string[]): boolean;
+  hasRegex(re: RegExp): boolean;
+  mrz: boolean;
+  /** A 4-4-4 (or 12 contiguous) digit number. */
+  number444: boolean;
+  date: boolean;
+  gender: boolean;
+  relationPin: boolean;
+  /** A six-digit PIN code. */
+  pin: boolean;
+  panToken: boolean;
+  /** A word that reads like a date-of-birth label (DOB, DOR, D0B, Date of Birth ...). */
+  dobLabel: boolean;
+}
+
+/** Does the line carry a 4-4-4 number: three consecutive 4-digit words, or one 12-digit word? */
+function hasNumber444(line: Line): boolean {
+  const forms = line.words.map((w) => numericForm(w.text));
+  for (let i = 0; i < forms.length; i++) {
+    if (forms[i]?.length === 12) return true;
+    if (i + 2 < forms.length && forms[i]?.length === 4 && forms[i + 1]?.length === 4 && forms[i + 2]?.length === 4) return true;
+    if (i + 1 < forms.length && forms[i]?.length === 4 && forms[i + 1]?.length === 8) return true;
+  }
+  return false;
+}
+
+/** A line that carries a "Father's Name" label (or a word within an edit of Father / Fathers). */
+const fatherLabel = (text: string): boolean => /father|पिता/i.test(text) || text.split(/\s+/).some((t) => t.length >= 6 && ocrDistance(squashLoose(t), 'fathers') <= 1);
+
+const dobWordish = (text: string): boolean => text.split(/\s+/).some((t) => t.length <= 5 && /^d[.]?[o0][.]?[bsr8][.]?$/i.test(t.replace(/[:;,]+$/, '')));
+
+export function pageFacts(page: PageText, evidence: DocEvidence = {}): PageFacts {
+  const lines = page.views.map((v) => v.text);
+  const text = lines.join('\n');
+  return {
+    text,
+    lines,
+    has: (...keywords) => keywords.some((k) => lines.some((l) => fuzzyIncludes(l, k))),
+    hasRegex: (re) => re.test(text),
+    mrz: evidence.mrz === true || /(?:^|\s)P\s*<\s*[A-Z<]{3}/.test(text) || lines.some((l) => l.length >= 40 && matchTd3Line2(l.replace(/\s+/g, '').toUpperCase()) !== null),
+    number444: page.lines.some(hasNumber444),
+    date: DATE_LIKE.test(text),
+    gender: GENDER_WORD.test(text),
+    relationPin: RELATION_PREFIX.test(text) && PIN6.test(text),
+    pin: PIN6.test(text),
+    panToken: PAN_TOKEN.test(text),
+    dobLabel: DOB_ANCHOR.test(text) || dobWordish(text) || fuzzyIncludes(text, 'date of birth') || lines.some((l) => l.split(/\s+/).some((t) => ocrDistance(squashLoose(t), 'dob') <= 0.5 && squashLoose(t).length === 3)),
+  };
+}
+
+const AADHAAR_WORDS = (f: PageFacts) => f.hasRegex(/aadhaar|aadhar|आधार|unique\s+identification|uidai/i) || f.has('aadhaar', 'unique identification authority');
+/** "Government of India" in full (Aadhaar, passport) and the "Govt. of India" abbreviation PAN cards print. */
+const GOV_FULL = (f: PageFacts) => f.hasRegex(/government\s+of\s+india|भारत\s*सरकार/i) || f.has('government of india');
+const GOV_INDIA = (f: PageFacts) => GOV_FULL(f) || f.hasRegex(/govt\.?\s+of\s+india/i);
+const TAX_HEADER = (f: PageFacts) => f.hasRegex(/tax\s*dep|income\s*tax|आयकर/i) || f.has('income tax department');
+const PERMANENT = (f: PageFacts) => f.hasRegex(/permanent\s*account/i) || f.has('permanent account number');
+const BIRTH_ANCHOR = (f: PageFacts) => f.hasRegex(DOB_ANCHOR) || f.dobLabel;
+
 export const templates: Template[] = [
   {
     id: 'aadhaar-front',
-    detect: [[/aadhaar|aadhar|आधार|unique\s+identification|uidai|government\s+of\s+india|भारत\s*सरकार/i], [DOB_ANCHOR]],
+    detect: (f) => ((AADHAAR_WORDS(f) || (GOV_FULL(f) && !TAX_HEADER(f))) && BIRTH_ANCHOR(f)) || (f.number444 && f.date && (f.gender || f.dobLabel)),
     boilerplate: GOV,
     rules: [
-      { kind: 'above', anchor: DOB_ANCHOR, category: 'name', maxLines: 2 },
+      { kind: 'above', anchor: (t) => DOB_ANCHOR.test(t) || dobWordish(t), category: 'name', maxLines: 2 },
+      { kind: 'dateAnywhere', category: 'dob' },
+      // "VID : 9137 3564 3797 0585" under the number: the line is masked from the label on, whatever OCR made of the digits.
+      { kind: 'label', label: /(?<![\p{L}\d])v[il1|][do](?![\p{L}\d])/iu, category: 'aadhaar', as: 'value', maxWords: 8 },
       // The gender is printed without a label ("MALE", "पुरुष / MALE"); only used when Sex is switched on.
       { kind: 'label', label: GENDER_WORD, category: 'sex', as: 'value', maxWords: 3, includeMatch: true },
     ],
   },
   {
     id: 'aadhaar-back',
-    detect: [[/aadhaar|aadhar|आधार|unique\s+identification|uidai/i], [/\baddress\b|पता|(?:^|\s)[sdwc]\s*\/\s*o(?![\p{L}])/iu]],
+    detect: (f) => (AADHAAR_WORDS(f) && (f.hasRegex(/\baddress\b|पता/i) || f.relationPin || f.hasRegex(RELATION_PREFIX))) || (f.relationPin && f.number444) || (f.number444 && f.pin && f.has('address')),
     boilerplate: GOV,
-    rules: [{ kind: 'addressFrom', start: /(?:^|\s)(?:c\s*\/\s*o|s\s*\/\s*o|d\s*\/\s*o|w\s*\/\s*o)(?![\p{L}])/iu }],
+    rules: [{ kind: 'addressFrom', start: RELATION_PREFIX }],
   },
   {
     id: 'pan',
-    detect: [[/income\s+tax\s+department|आयकर\s*विभाग/i], [/permanent\s+account|\bpan\b|govt\.?\s+of\s+india|government\s+of\s+india/i]],
+    detect: (f) => (TAX_HEADER(f) && (PERMANENT(f) || f.hasRegex(/\bpan\b/i) || GOV_INDIA(f))) || (f.panToken && (TAX_HEADER(f) || PERMANENT(f))),
     boilerplate: GOV,
-    // Old layout: no labels, name then father's name directly under the header.
-    rules: [{ kind: 'afterHeader', header: /income\s+tax\s+department|आयकर\s*विभाग|govt\.?\s+of\s+india|government\s+of\s+india/i, category: 'name', count: 2, unlessLabelled: true }],
+    rules: [
+      // Old layout: no labels, name then father's name directly under the header.
+      { kind: 'afterHeader', header: /income\s+tax\s+department|tax\s*dep|आयकर\s*विभाग|govt\.?\s+of\s+india|government\s+of\s+india/i, category: 'name', count: 2, unlessLabelled: true },
+      // New (e-PAN) layout: the holder's name is the line above the "Father's Name" label.
+      { kind: 'above', anchor: fatherLabel, category: 'name', maxLines: 1 },
+      // Either layout: the only date on the card is the date of birth.
+      { kind: 'dateLine', category: 'dob' },
+    ],
   },
   {
     id: 'passport',
-    detect: [[/passport|republic\s+of\s+india|p\s*<\s*ind/i], [/sur\s*name|given\s+name|place\s+of\s+birth|date\s+of\s+expiry|nationality/i]],
+    detect: (f) => f.mrz || (f.hasRegex(/passport|republic\s+of\s+india/i) || f.has('passport', 'republic of india')) && (f.hasRegex(/sur\s*name|given\s+name|place\s+of\s+birth|date\s+of\s+expiry|nationality/i) || f.has('surname', 'given names', 'place of birth', 'date of expiry', 'nationality')),
     boilerplate: GOV,
     rules: [
       { kind: 'label', label: /(?:^|\s)sur\s*name/i, category: 'name', as: 'name' },
       { kind: 'label', label: /given\s+names?\s*(?:\(s\))?/i, category: 'name', as: 'name' },
       { kind: 'label', label: /name\s+of\s+(?:father|mother|spouse|legal\s+guardian)/i, category: 'name', as: 'name' },
       { kind: 'label', label: /old\s+passport\s+(?:no|number)/i, category: 'passport', as: 'value', maxWords: 2 },
+      // The address on the back page: the lines above a "PIN:362265" line.
+      { kind: 'addressUpTo', pin: /\bpin\s*[:\-]?\s*\d{6}\b/i, maxLines: 4 },
     ],
   },
   {
     id: 'voter',
-    detect: [[/election\s+commission|elector\s+photo|\bepic\b|निर्वाचन/i]],
+    detect: (f) => f.hasRegex(/election\s+commission|elector\s+photo|\bepic\b|निर्वाचन/i),
     boilerplate: GOV,
     rules: [
       { kind: 'label', label: /elector['’`]?s?\s*name/i, category: 'name', as: 'name' },
@@ -83,25 +198,67 @@ export const templates: Template[] = [
   },
 ];
 
-/** Which templates match this page (usually zero or one). */
-export function detectDocTypes(idx: LabelIndex): DocType[] {
-  const text = idx.views.map((v) => v.text).join('\n');
-  return templates.filter((t) => t.detect.every((group) => group.some((re) => re.test(text)))).map((t) => t.id);
+/** Which templates match this page (usually zero or one; a card photographed front and back matches two). */
+export function detectDocTypes(page: PageText, evidence: DocEvidence = {}): DocType[] {
+  return docTypesOf(pageFacts(page, evidence));
+}
+
+const docTypesOf = (facts: PageFacts): DocType[] => templates.filter((t) => t.detect(facts)).map((t) => t.id);
+
+/**
+ * The kinds of document a page is, judged on several readings of it together: what one reading saw (the
+ * address label) and what another saw (the PIN and the number) count as seen on the same page.
+ */
+export function detectDocTypesAcross(pages: PageText[], evidence: DocEvidence = {}): DocType[] {
+  const all = pages.map((p) => pageFacts(p, evidence));
+  const some = (pick: (f: PageFacts) => boolean) => all.some(pick);
+  const merged: PageFacts = {
+    text: all.map((f) => f.text).join('\n'),
+    lines: all.flatMap((f) => f.lines),
+    has: (...k) => all.some((f) => f.has(...k)),
+    hasRegex: (re) => all.some((f) => f.hasRegex(re)),
+    mrz: some((f) => f.mrz),
+    number444: some((f) => f.number444),
+    date: some((f) => f.date),
+    gender: some((f) => f.gender),
+    relationPin: some((f) => f.relationPin),
+    pin: some((f) => f.pin),
+    panToken: some((f) => f.panToken),
+    dobLabel: some((f) => f.dobLabel),
+  };
+  return docTypesOf(merged);
 }
 
 const letters = (t: string) => (t.match(/\p{L}/gu) ?? []).length;
 
+/** Words OCR is sure enough about to judge a line by (a stray "1:" read from a border must not reject a name). */
+const usable = (w: Word) => (w.conf ?? 100) >= 40;
+
 function eligibleNameLine(idx: LabelIndex, li: number, t: Template): boolean {
-  const text = idx.views[li].text;
+  const solid = idx.lines[li].words.filter(usable);
+  const text = solid.map((w) => w.text).join(' ');
   if (/\d/.test(text) || letters(text) < 3) return false;
   if (t.boilerplate.test(text) || FIELD_LABELS.test(text)) return false;
-  return !idx.labels[li].some((o) => o.def.kind !== 'hint' && o.firstWord === 0 && o.lastWord === idx.lines[li].words.length - 1);
+  return !idx.labels[li].some((o: LabelOcc) => o.def.kind !== 'hint' && o.firstWord === 0 && o.lastWord === idx.lines[li].words.length - 1);
 }
 
-const wordIds = (ws: Word[]) => ws.map((w) => w.id);
+/** A leading "Name:" label (as OCR may have read it: Mame, Nane) is not part of the name. */
+function withoutLabel(ws: Word[]): Word[] {
+  let i = 0;
+  while (i < ws.length - 1) {
+    const letters = ws[i].text.replace(/[^\p{L}]/gu, '').toLowerCase();
+    const bare = !letters && /^[:;.\-\/|]+$/.test(ws[i].text);
+    const label = letters.length >= 3 && letters.length <= 5 && ocrDistance(letters, 'name') <= 1 && (/[:;]$/.test(ws[i].text) || ws.length > i + 2 || /^[:;]/.test(ws[i + 1].text));
+    if (!label && !bare) break;
+    i++;
+  }
+  return ws.slice(i);
+}
 
-export function templateFindings(idx: LabelIndex, existing: Finding[], enabled: (c: string) => boolean): { docTypes: DocType[]; findings: Finding[] } {
-  const docTypes = detectDocTypes(idx);
+/** Word ids of lines, without the junk OCR read from a hologram or border (see tightWords) and without a leading label. */
+const wordIds = (ws: Word[]) => tightWords(withoutLabel(ws)).map((w) => w.id);
+
+export function templateFindings(idx: LabelIndex, existing: Finding[], enabled: (c: string) => boolean, docTypes: DocType[]): { docTypes: DocType[]; findings: Finding[] } {
   const findings: Finding[] = [];
   for (const id of docTypes) {
     const t = templates.find((x) => x.id === id)!;
@@ -109,7 +266,7 @@ export function templateFindings(idx: LabelIndex, existing: Finding[], enabled: 
       if ('category' in rule && !enabled(rule.category)) continue;
       switch (rule.kind) {
         case 'above': {
-          const anchor = idx.views.findIndex((v) => rule.anchor.test(v.text));
+          const anchor = idx.views.findIndex((v) => matches(rule.anchor, v.text));
           if (anchor <= 0) break;
           const taken: Word[] = [];
           let prev = idx.lines[anchor];
@@ -120,7 +277,8 @@ export function templateFindings(idx: LabelIndex, existing: Finding[], enabled: 
             taken.push(...l.words);
             prev = l;
           }
-          if (taken.length) findings.push({ category: rule.category, wordIds: wordIds(taken), source: 'template', confidence: 0.8 });
+          const ids = wordIds(taken);
+          if (ids.length) findings.push({ category: rule.category, wordIds: ids, source: 'template', confidence: 0.8 });
           break;
         }
         case 'afterHeader': {
@@ -139,7 +297,10 @@ export function templateFindings(idx: LabelIndex, existing: Finding[], enabled: 
             taken.push(l.words);
             prev = l;
           }
-          for (const ws of taken) findings.push({ category: rule.category, wordIds: wordIds(ws), source: 'template', confidence: 0.75 });
+          for (const ws of taken) {
+            const ids = wordIds(ws);
+            if (ids.length) findings.push({ category: rule.category, wordIds: ids, source: 'template', confidence: 0.75 });
+          }
           break;
         }
         case 'label':
@@ -147,6 +308,46 @@ export function templateFindings(idx: LabelIndex, existing: Finding[], enabled: 
           break;
         case 'addressFrom':
           if (enabled('address')) findings.push(...valueAfter(idx, rule.start, { category: 'address', kind: 'address', includeMatch: true }));
+          break;
+        case 'addressUpTo': {
+          const pinLine = idx.views.findIndex((v) => rule.pin.test(v.text));
+          if (pinLine < 0) break;
+          const taken: Word[] = [...idx.lines[pinLine].words];
+          let prev = idx.lines[pinLine];
+          let count = 1;
+          for (let k = pinLine - 1; k >= 0 && count < rule.maxLines; k--) {
+            const l = idx.lines[k];
+            if (prev.bbox.y - (l.bbox.y + l.bbox.h) > Math.max(prev.height, l.height) * 2.6) break;
+            const solid = l.words.filter(usable);
+            const text = solid.map((w) => w.text).join(' ');
+            // A line of the address: letters (and a house number), no field label, mostly capitals.
+            if (letters(text) < 4 || FIELD_LABELS.test(text) || t.boilerplate.test(text) || idx.labels[k].some((o) => o.def.kind !== 'hint' && o.def.kind !== 'address')) break;
+            if (solid.length < 2 && (solid[0]?.text.length ?? 0) < 5) break;
+            taken.push(...solid);
+            prev = l;
+            count++;
+          }
+          const ids = wordIds(taken);
+          if (ids.length) findings.push({ category: 'address', wordIds: ids, source: 'template', confidence: 0.75 });
+          break;
+        }
+        case 'dateLine':
+          idx.lines.forEach((l, li) => {
+            const solid = l.words.filter(usable);
+            if (solid.length && DATE_ONLY.test(solid.map((w) => w.text).join(' '))) findings.push({ category: rule.category, wordIds: wordIds(solid), source: 'template', confidence: 0.8 });
+            void li;
+          });
+          break;
+        case 'dateAnywhere':
+          idx.lines.forEach((l, li) => {
+            const view = idx.views[li];
+            if (/issue|download|valid|expir|print/i.test(view.text)) return;
+            const m = new RegExp(DATE_SEPARATED.source, 'g');
+            for (const hit of view.text.matchAll(m)) {
+              const ids = wordsInRange(view, hit.index!, hit.index! + hit[0].length).map((i) => l.words[i]);
+              if (ids.length) findings.push({ category: rule.category, wordIds: wordIds(ids), source: 'template', confidence: 0.7 });
+            }
+          });
           break;
       }
     }

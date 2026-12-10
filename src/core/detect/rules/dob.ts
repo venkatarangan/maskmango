@@ -22,6 +22,8 @@ const DATES_YY = [
   new RegExp(`(?<![\\d])${DAY}(?:st|nd|rd|th)?[ -]?${MONTH}\\.?,?[ -]?${YY}(?![\\d])`, 'i'), // 31 Dec 90
   new RegExp(`(?<![A-Za-z])${MONTH}\\.? ${DAY}(?:st|nd|rd|th)?,? ${YY}(?![\\d])`, 'i'), // Dec 31, 90
 ];
+// Separators lost or mixed up by OCR ("0711/1965", "15 081994", "00000000"): only trusted right after a birth label.
+const DATES_LOOSE = [new RegExp('(?<![\\d/.-])\\d{2}[/.\\- ]?\\d{2}[/.\\- ]?\\d{4}(?![\\d])')];
 const YEAR_ONLY = new RegExp(`(?<![\\d/.-])${YEAR}(?![\\d/.-])`);
 
 // Dates of birth are only recognised right after a birth label (DOB, Date of Birth, Year of Birth,
@@ -34,6 +36,11 @@ export const dob: Rule = {
     for (const re of DATES) {
       for (const { start, end } of each(re, text)) {
         if (ctx.hint('dob', start)) hits.push({ category: 'dob', start, end, confidence: 0.95 });
+      }
+    }
+    for (const re of DATES_LOOSE) {
+      for (const { start, end } of each(re, text)) {
+        if (ctx.hint('dob', start) && !hits.some((h) => h.start < end && start < h.end)) hits.push({ category: 'dob', start, end, confidence: 0.8 });
       }
     }
     for (const re of DATES_YY) {

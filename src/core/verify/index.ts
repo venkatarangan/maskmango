@@ -8,9 +8,10 @@ import { localeRegion } from '../detect';
 import type { BBox, Finding, Word } from '../detect/types';
 import { CancelledError } from '../load/errors';
 import { wordsFromOcr } from '../load/geometry';
+import { combineReadings } from '../load/passes';
 import type { SceneSession } from '../detect/scene/client';
 import type { ReviewDocument } from '../review/document';
-import { analysePage, maxOverlap, type Rect } from './analyse';
+import { analysePage, maxOverlap, readableRemains, type Rect } from './analyse';
 
 export interface VerifyCheck {
   ok: boolean;
@@ -37,6 +38,8 @@ export interface VerifyReport {
   /** Items the user chose to show: mentioned, never reported as leaks. */
   shown: number;
   pages: number;
+  /** Words of the output OCR still reads with confidence that are not printed labels or headings (information only). */
+  readable: number;
 }
 
 export type VerifyStage = 'building' | 'opening' | 'reading' | 'analysing';
@@ -186,13 +189,16 @@ export async function doubleCheck(doc: ReviewDocument, options: VerifyOptions): 
     const region = options.region ?? localeRegion();
     const residuals: Residual[] = [];
     let id = 1;
+    let readable = 0;
     const photo = options.photo === true;
     const { probeVision } = await import('../capabilities');
     const engineReady = (await probeVision()).face === 'ready';
     for (let p = 0; p < pages; p++) {
-      let words = wordsFromOcr(ocr[p] ?? []);
+      const combined = combineReadings((ocr[p] ?? []).map((r) => wordsFromOcr(r)));
+      let words = combined.words;
       const masked: Rect[] = rects[p].filter((r) => r.enabled).map((r) => r.rect);
       const showing: Rect[] = rects[p].filter((r) => !r.enabled).map((r) => r.rect);
+      readable += readableRemains(words, showing);
       // The scene engine (faces, plates, small text on signs) looks at the OUTPUT page, like everything here.
       let session: SceneSession | null = null;
       const extra: { category: CategoryId; bbox: BBox }[] = [];
@@ -220,7 +226,7 @@ export async function doubleCheck(doc: ReviewDocument, options: VerifyOptions): 
         }
       }
       try {
-        const { residuals: found } = analysePage({ words, masked, shown: showing }, { categories: options.categories, region });
+        const { residuals: found } = analysePage({ words, readings: combined.readings, masked, shown: showing }, { categories: options.categories, region });
         if (sceneOnly.length) found.push(...analysePage({ words: sceneOnly, masked, shown: showing }, { categories: options.categories, region, sceneText: true }).residuals);
         // QR codes, barcodes, faces and plates the output still shows (a different kind of leak: no text involved).
         // One that sits on something the person chose to show is not reported.
@@ -232,7 +238,7 @@ export async function doubleCheck(doc: ReviewDocument, options: VerifyOptions): 
         await session?.close();
       }
     }
-    return { version, residuals, checks, shown, pages };
+    return { version, residuals, checks, shown, pages, readable };
   } finally {
     canvases.forEach(releaseCanvas);
   }

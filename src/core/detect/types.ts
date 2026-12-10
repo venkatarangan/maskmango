@@ -30,6 +30,10 @@ export interface Finding {
   category: CategoryId;
   wordIds?: number[];
   bbox?: BBox;
+  /** Boxes (one per line) cut down to the ink of the page, replacing those of the words: see vision/snap.ts. */
+  snapped?: BBox[];
+  /** What part of a document the finding is, when that matters beyond its category: 'mrz' for the machine-readable lines of a passport. */
+  field?: 'mrz';
   source: FindingSource;
   /** 0..1 */
   confidence: number;

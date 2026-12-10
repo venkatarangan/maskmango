@@ -13,6 +13,9 @@ import { ENCODABLE } from './export/image';
 import { maskedFileName } from './export/filename';
 import { CancelledError } from './load/errors';
 import { dropDuplicateOcr, groupIntoLines, wordsFromOcr } from './load/geometry';
+import { combineReadings, type Reading } from './load/passes';
+import { detectReadings } from './detect/readings';
+import type { DocType } from './detect/templates';
 import { hasLargeImage, ocrImageRegions, resolveDpi } from './load/dpi';
 import type { RedactStyle } from './redact';
 import { ReviewDocument, type ReviewPageInit } from './review/document';
@@ -56,6 +59,8 @@ export interface ProcessResult {
   doc: ReviewDocument;
   usedOcr: boolean;
   notes: string[];
+  /** Per page: the kinds of document it was recognised as. Used to check that what such a document must have masked is masked. */
+  docTypes: DocType[][];
   /** 'photo' or 'mixed' when the photo search (small text on signs, number plates) was run on a page. */
   sceneKind?: SceneKind;
 }
@@ -79,6 +84,8 @@ function styleOf(settings: ProcessSettings): RedactStyle {
 interface PageContext {
   canvas: AnyCanvas;
   words: Word[];
+  /** Several OCR readings of the page (small pictures); `words` is their combined list. Searched one by one, findings joined. */
+  readings?: Reading[];
   settings: ProcessSettings;
   signal?: AbortSignal;
   /** Digital PDF pages without pictures cannot hold a face photo: skip that search. */
@@ -95,6 +102,8 @@ interface PageDetection {
   /** The words, plus those read from small text in the scene. */
   words: Word[];
   kind: SceneKind;
+  /** The kinds of document the page was recognised as (Aadhaar, PAN, passport...). */
+  docTypes: DocType[];
 }
 
 const SCENE_STAGES: Record<string, string> = {
@@ -109,7 +118,7 @@ async function detectPage(ctx: PageContext, notes: Set<string>): Promise<PageDet
   const { settings, signal } = ctx;
   let words = ctx.words;
   const region = localeRegion();
-  const first = detect(words, { enabled: settings.categories, region });
+  const first = ctx.readings ? detectReadings(ctx.readings, words, { enabled: settings.categories, region }) : detect(words, { enabled: settings.categories, region });
   let findings = first.findings;
   const on = (c: string) => settings.categories[c as CategoryId] === true;
 
@@ -186,7 +195,10 @@ async function detectPage(ctx: PageContext, notes: Set<string>): Promise<PageDet
       }
     }
     const enabled = (c: string) => (c === 'face' ? wantFace : c === 'vehicle_plate' ? wantPlate : on(c));
-    const { detectVision } = await import('./detect/vision');
+    const { detectVision, snapFindings } = await import('./detect/vision');
+    // On a recognised card OCR boxes can be taller than the printing: the line boxes are cut down to the ink first,
+    // so that what the vision steps measure against (the names, the address) is the printing, not the noise.
+    if (first.docTypes.length) findings = snapFindings(ctx.canvas, findings, words);
     const vision = await detectVision({ page: ctx.canvas, words, findings, docTypes: first.docTypes, enabled, signal, quick: ctx.quick, scene: session });
     if (vision.problems.includes('qr')) notes.add('QR codes and barcodes could not be searched for in this browser, so check them yourself.');
     if (vision.problems.includes('face')) notes.add('Face photos could not be searched for (the face model did not load), so check them yourself.');
@@ -203,7 +215,7 @@ async function detectPage(ctx: PageContext, notes: Set<string>): Promise<PageDet
           return !plateBoxes.some((b) => share(u, b) >= 0.6);
         })
       : findings;
-    return { findings: [...kept, ...vision.findings], words, kind }; // box findings are never merged with word findings
+    return { findings: [...kept, ...vision.findings], words, kind, docTypes: first.docTypes }; // box findings are never merged with word findings
   } finally {
     await session?.close();
   }
@@ -229,15 +241,16 @@ async function processImage(file: File, mime: string, opts: ProcessOptions): Pro
   try {
     checkAbort(signal);
     onProgress?.({ stage: 'reading', page: 1, pages: 1, fraction: 0 });
-    const { recognize, setOcrLanguages } = await import('./ocr');
+    const { recognizeReadings, setOcrLanguages } = await import('./ocr');
     await setOcrLanguages(settings.languages ?? []);
-    const ocrWords = wordsFromOcr(await recognize(canvas, (fraction) => onProgress?.({ stage: 'reading', page: 1, pages: 1, fraction })));
+    const raw = await recognizeReadings(canvas, { progress: (fraction) => onProgress?.({ stage: 'reading', page: 1, pages: 1, fraction }) });
+    const { words: ocrWords, readings } = combineReadings(raw.map((r) => wordsFromOcr(r)));
     checkAbort(signal);
 
     onProgress?.({ stage: 'finding', page: 1, pages: 1 });
     const problems = new Set<string>();
     const detection = await detectPage(
-      { canvas, words: ocrWords, settings, signal, allowScene: true, onDetail: (detail, fraction) => onProgress?.({ stage: 'finding', page: 1, pages: 1, detail, fraction }) },
+      { canvas, words: ocrWords, readings, settings, signal, allowScene: true, onDetail: (detail, fraction) => onProgress?.({ stage: 'finding', page: 1, pages: 1, detail, fraction }) },
       problems,
     );
     const { findings, words } = detection;
@@ -248,7 +261,7 @@ async function processImage(file: File, mime: string, opts: ProcessOptions): Pro
     source = await new PageKeeper().keep(canvas);
     const outputName = maskedFileName(file.name, ENCODABLE.has(mime) ? mime : 'image/png');
     const doc = new ReviewDocument({ kind: 'image', mime, inputName: file.name, outputName, style: styleOf(settings), pages: [{ words, findings, source, widthPt: 0, heightPt: 0 }] });
-    return { kind: 'image', inputName: file.name, outputName, doc, usedOcr: true, notes, sceneKind: wantsScene(detection.kind) ? detection.kind : undefined };
+    return { kind: 'image', inputName: file.name, outputName, doc, usedOcr: true, notes, docTypes: [detection.docTypes], sceneKind: wantsScene(detection.kind) ? detection.kind : undefined };
   } catch (err) {
     source?.dispose();
     throw err;
@@ -263,6 +276,7 @@ async function processPdf(file: File, opts: ProcessOptions): Promise<ProcessResu
   const pdf = await import('./load/pdf');
   const doc = await pdf.openPdf(new Uint8Array(await file.arrayBuffer()), opts.askPassword ?? (async () => null));
   const pages: ReviewPageInit[] = [];
+  const docTypes: DocType[][] = [];
   const keeper = new PageKeeper();
   const notes: string[] = [];
   let usedOcr = false;
@@ -310,6 +324,7 @@ async function processPdf(file: File, opts: ProcessOptions): Promise<ProcessResu
         checkAbort(signal);
 
         onProgress?.({ stage: 'masking', page: i, pages: n });
+        docTypes.push(detection.docTypes);
         pages.push({ words, findings, source: await keeper.keep(canvas), widthPt: info.widthPt, heightPt: info.heightPt });
       } finally {
         releaseCanvas(canvas);
@@ -319,7 +334,7 @@ async function processPdf(file: File, opts: ProcessOptions): Promise<ProcessResu
     notes.push(...problems);
     const outputName = maskedFileName(file.name, 'application/pdf');
     const review = new ReviewDocument({ kind: 'pdf', mime: 'application/pdf', inputName: file.name, outputName, style: styleOf(settings), pages });
-    return { kind: 'pdf', inputName: file.name, outputName, doc: review, usedOcr, notes };
+    return { kind: 'pdf', inputName: file.name, outputName, doc: review, usedOcr, notes, docTypes };
   } catch (err) {
     pages.forEach((p) => p.source.dispose());
     throw err;

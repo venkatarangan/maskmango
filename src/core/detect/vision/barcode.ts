@@ -6,8 +6,11 @@ import { config } from '../../../config';
 import { chooseBarcodeEngine, nativeBarcodeFormats, type BarcodeEngine } from '../../capabilities';
 import { releaseCanvas, type AnyCanvas } from '../../canvas';
 import type { BBox } from '../types';
-import { barcodeScanPlan, cornersToBox, mergeBoxes, toPage, type Region } from './geometry';
+import { barcodeScanPlan, containment, cornersToBox, mergeBoxes, toPage, type Region } from './geometry';
 import { cropRegion, yieldToMain } from './page';
+import { locateCodes } from './codeLocate';
+import { lumaOf } from './frame';
+import { context2d } from '../../canvas';
 
 const base = import.meta.env.BASE_URL.replace(/\/$/, '');
 export const ZXING_WASM_URL = `${base}/vision/zxing_reader.wasm`;
@@ -78,6 +81,36 @@ async function wasmReader(): Promise<Reader> {
 export interface BarcodeResult {
   boxes: BBox[];
   engine: BarcodeEngine;
+  /** Boxes found by position (finder patterns, dense square patches, bar patches) rather than decoded. */
+  located?: BBox[];
+}
+
+export interface DetectBarcodeOptions {
+  fullPassOnly?: boolean;
+  noUpscale?: boolean;
+  signal?: AbortSignal;
+  /**
+   * The page is a recognised card (Aadhaar, PAN): a code is expected on it, so a decoder-independent search also
+   * adds the codes a decoder cannot read (blurred or tiny), including dense square patches without clear finders.
+   */
+  expectCode?: boolean;
+}
+
+/** QR codes and barcodes found by position alone (codeLocate.ts), grown by the quiet-zone padding. */
+export function locateOnPage(page: AnyCanvas, expectCode: boolean): BBox[] {
+  const k = Math.min(1, 1600 / Math.max(page.width, page.height));
+  const crop = cropRegion(page, { x: 0, y: 0, w: page.width, h: page.height, scale: k });
+  try {
+    const img = context2d(crop, { willReadFrequently: true }).getImageData(0, 0, crop.width, crop.height);
+    const grey = lumaOf(img.data, img.width, img.height);
+    const found = locateCodes({ data: grey.data, width: grey.width, height: grey.height }, { fallback: expectCode });
+    const size = { width: page.width, height: page.height };
+    return [...found.qr, ...found.bars]
+      .map((b) => cornersToBox([{ x: b.x / k, y: b.y / k }, { x: (b.x + b.w) / k, y: (b.y + b.h) / k }], size))
+      .filter((b): b is BBox => !!b);
+  } finally {
+    releaseCanvas(crop);
+  }
 }
 
 /**
@@ -85,9 +118,17 @@ export interface BarcodeResult {
  * nothing tries overlapping tiles, then an enlarged copy (small codes on big scans). Boxes are page
  * pixels, grown by the quiet-zone padding.
  */
-export async function detectBarcodes(page: AnyCanvas, opts: { fullPassOnly?: boolean; noUpscale?: boolean; signal?: AbortSignal } = {}): Promise<BarcodeResult> {
+export async function detectBarcodes(page: AnyCanvas, opts: DetectBarcodeOptions = {}): Promise<BarcodeResult> {
   const kind = await barcodeEngine();
-  const read = kind === 'native' ? await nativeReader() : await wasmReader();
+  let read: Reader;
+  try {
+    read = kind === 'native' ? await nativeReader() : await wasmReader();
+  } catch (err) {
+    // no decoder (no WebAssembly, model file missing): the position search still works
+    const located = opts.signal?.aborted ? [] : locateOnPage(page, !!opts.expectCode);
+    if (!located.length) throw err;
+    return { boxes: mergeBoxes(located), engine: kind, located };
+  }
   const size = { width: page.width, height: page.height };
   for (const pass of barcodeScanPlan(size, { fullPassOnly: opts.fullPassOnly, noUpscale: opts.noUpscale })) {
     const boxes: BBox[] = [];
@@ -104,7 +145,14 @@ export async function detectBarcodes(page: AnyCanvas, opts: { fullPassOnly?: boo
       }
       await yieldToMain();
     }
-    if (boxes.length) return { boxes: mergeBoxes(boxes), engine: kind };
+    if (boxes.length) {
+      const decoded = mergeBoxes(boxes);
+      // On a card more codes may sit beside the one that was read (front and back, two QR codes): add those found by position.
+      if (!opts.expectCode) return { boxes: decoded, engine: kind };
+      const extra = locateOnPage(page, true).filter((b) => !decoded.some((d) => containment(d, b) > 0.4));
+      return { boxes: mergeBoxes([...decoded, ...extra]), engine: kind, located: extra };
+    }
   }
-  return { boxes: [], engine: kind };
+  const located = opts.signal?.aborted ? [] : locateOnPage(page, !!opts.expectCode);
+  return { boxes: mergeBoxes(located), engine: kind, located };
 }

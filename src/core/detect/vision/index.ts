@@ -9,12 +9,14 @@ import { buildLines } from '../text';
 import { findingBoxes } from '../boxes';
 import type { BBox, Finding, Word } from '../types';
 import type { DocType } from '../templates';
-import { aadhaarBackAddressBlocks, aadhaarFrontNameLines } from './layout';
-import { clearBoxes, signatureBox } from './ink';
-import { pageInk } from './page';
+import { aadhaarBackAddressBlocks, aadhaarFrontNameLines, colourBannerBottom, panDateLine } from './layout';
+import { clearBoxes, signatureBox, type Ink } from './ink';
+import { cropRegion, pageInk } from './page';
+import { context2d, releaseCanvas } from '../../canvas';
 import { config } from '../../../config';
 import type { SceneSession } from '../scene/client';
 import { faceMask } from './faces';
+import { snapToInk } from './snap';
 
 export interface VisionInput {
   page: AnyCanvas;
@@ -54,12 +56,15 @@ export async function detectVision(input: VisionInput): Promise<VisionResult> {
   // searched for, but not reported.
   const aadhaarFront = input.docTypes.includes('aadhaar-front');
   const aadhaarBack = input.docTypes.includes('aadhaar-back');
-  const wantLayout = (aadhaarFront && enabled('name')) || (aadhaarBack && enabled('address'));
+  const pan = input.docTypes.includes('pan');
+  const wantLayout = (aadhaarFront && enabled('name')) || (aadhaarBack && enabled('address')) || (pan && enabled('dob'));
 
   if (enabled('qr') || wantLayout) {
     try {
       const { detectBarcodes } = await import('./barcode');
-      qrBoxes = (await detectBarcodes(page, { signal, noUpscale: input.quick })).boxes;
+      // a code is expected on an Aadhaar or PAN card (not a passport: its barcode is a 1D strip found without the square-patch search)
+      const expectCode = input.docTypes.some((d) => d.startsWith('aadhaar') || d === 'pan');
+      qrBoxes = (await detectBarcodes(page, { signal, noUpscale: input.quick, expectCode })).boxes;
       if (enabled('qr')) out.push(...asFindings('qr', qrBoxes, 0.9));
       found.push({ category: 'qr', boxes: qrBoxes });
     } catch (err) {
@@ -73,7 +78,13 @@ export async function detectVision(input: VisionInput): Promise<VisionResult> {
     try {
       if (!input.scene) throw new Error('no scene engine');
       const faces = await input.scene.faces();
-      faceBoxes = faces.map((f) => faceMask(page, f.box));
+      // the margin around a photo on a card stops under the coloured header band printed above it
+      const bandBottom = aadhaarFront ? banner(page) : undefined;
+      faceBoxes = faces.map((f) => {
+        const mask = faceMask(page, f.box, input.docTypes.length > 0);
+        if (bandBottom === undefined || f.box.y < bandBottom || mask.y >= bandBottom) return mask;
+        return { x: mask.x, y: bandBottom, w: mask.w, h: mask.y + mask.h - bandBottom };
+      });
       if (enabled('face')) out.push(...asFindings('face', faceBoxes, 0.8));
       found.push({ category: 'face', boxes: faceBoxes });
     } catch (err) {
@@ -107,9 +118,10 @@ export async function detectVision(input: VisionInput): Promise<VisionResult> {
       const confident = words.filter((w) => (w.conf ?? 100) >= 80 && /[A-Za-z]{2,}|\d{2,}/.test(w.text)).map((w) => w.bbox);
       if (wantLayout) {
         const ink = clearBoxes(raw, [...confident, ...qrBoxes, ...faceBoxes], 1);
-        const layoutInput = { words, page: size, ink, existing: found, enabled };
+        const layoutInput = { words, page: size, ink, existing: found, enabled, bannerBottom: aadhaarFront ? banner(page) : undefined };
         if (aadhaarFront) out.push(...aadhaarFrontNameLines(layoutInput));
         if (aadhaarBack) out.push(...aadhaarBackAddressBlocks(layoutInput));
+        if (pan) out.push(...panDateLine(layoutInput));
       }
       if (signatureLabels.length) {
         const ink = clearBoxes(raw, [...confident, ...qrBoxes, ...faceBoxes], 1);
@@ -125,3 +137,42 @@ export async function detectVision(input: VisionInput): Promise<VisionResult> {
   return { findings: out, problems };
 }
 
+
+/** Bottom of the colour banner at the top of the page, in page pixels (looked for on a reduced copy). */
+function banner(page: AnyCanvas): number | undefined {
+  const k = Math.min(1, 400 / Math.max(page.width, page.height));
+  const crop = cropRegion(page, { x: 0, y: 0, w: page.width, h: page.height, scale: k });
+  try {
+    const img = context2d(crop, { willReadFrequently: true }).getImageData(0, 0, crop.width, crop.height);
+    const y = colourBannerBottom(img.data, img.width, img.height);
+    return y === null ? undefined : y / k;
+  } finally {
+    releaseCanvas(crop);
+  }
+}
+
+/** Categories whose boxes are one line of printing each (an address block is left alone). */
+const SNAPPED = new Set<string>(['name', 'dob', 'aadhaar', 'pan', 'passport', 'phone', 'sex']);
+
+/**
+ * On a recognised card the box of each text finding is cut down to its ink (snap.ts): OCR boxes on small soft pictures
+ * can be several times taller than the printing and would hide what must stay visible. Other findings are unchanged.
+ */
+export function snapFindings(page: AnyCanvas, findings: Finding[], words: Word[]): Finding[] {
+  try {
+    return snapFindingsToInk(pageInk(page), findings, words);
+  } catch (err) {
+    console.warn('Ink snapping failed', err instanceof Error ? err.message : '');
+    return findings;
+  }
+}
+
+/** snapFindings over a given ink map. */
+export function snapFindingsToInk(ink: Ink, findings: Finding[], words: Word[]): Finding[] {
+  return findings.map((f) => {
+    if (!SNAPPED.has(f.category) || !f.wordIds?.length || f.bbox) return f;
+    const boxes = findingBoxes(f, words);
+    const snapped = boxes.map((b) => snapToInk(b, ink));
+    return snapped.some((b, i) => b !== boxes[i]) ? { ...f, snapped } : f;
+  });
+}

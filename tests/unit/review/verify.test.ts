@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { analysePage, maxOverlap, overlapShare } from '../../../src/core/verify/analyse';
+import { analysePage, maxOverlap, overlapShare, readableRemains } from '../../../src/core/verify/analyse';
 import { residualFindings, type Residual } from '../../../src/core/verify';
 import { otsuThreshold, binariseRgba } from '../../../src/core/ocr/binarise';
 import { layout } from '../helpers';
@@ -95,5 +95,22 @@ describe('binarise (second OCR pass)', () => {
     const px = new Uint8ClampedArray([20, 20, 20, 255, 240, 240, 240, 255, 30, 35, 25, 128, 250, 245, 250, 255]);
     binariseRgba(px);
     expect([...px]).toEqual([0, 0, 0, 255, 255, 255, 255, 255, 0, 0, 0, 255, 255, 255, 255, 255]);
+  });
+});
+
+describe('readableRemains (information only)', () => {
+  const sure = (specs: string[]) => layout(specs).map((w) => ({ ...w, conf: 92 }));
+  it('counts confident words that are not printed labels or headings', () => {
+    const words = sure(['Government of India', 'Name: Testington Personage', 'Signature']);
+    expect(readableRemains(words, [])).toBe(2);
+  });
+  it('ignores unsure words and short ones', () => {
+    const words = layout(['Testington Personage']).map((w, i) => ({ ...w, conf: i ? 40 : 92 }));
+    expect(readableRemains(words, [])).toBe(1);
+    expect(readableRemains(sure(['No Id']), [])).toBe(0);
+  });
+  it('ignores what the person chose to show', () => {
+    const words = sure(['Testington']);
+    expect(readableRemains(words, [words[0].bbox])).toBe(0);
   });
 });

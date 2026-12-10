@@ -23,6 +23,9 @@ export const config = {
     downscaleTo: 2500, // ...to about this
     upscaleBelow: 1000, // long edge in px: smaller images are enlarged for OCR...
     upscaleFactor: 2, // ...by this much
+    // Small pictures (cards, screenshots, phone photos of cards) are read a second time from an enlarged, level-stretched and
+    // sharpened copy, and the words of both reads are joined. Pictures with a long edge above maxLongEdge are not (one pass is enough).
+    enhance: { maxLongEdge: 1400, scale: 3, maxPixels: 2800 },
     // A PDF page is OCRed too when its text layer is nearly empty or a large picture covers the page.
     pdfMinTextChars: 30,
     pdfLargeImageAreaRatio: 0.25,
@@ -90,6 +93,8 @@ export const config = {
         maxPhotoPixels: 40_000_000,
         // The mask is the face box grown by these shares of its size: sideways (each side), up (hair), down (chin).
         expand: { side: 0.125, up: 0.4, down: 0.15 },
+        // On a recognised ID card or passport page the detector's box is tight (YuNet): the mask is larger, up to the photo frame.
+        expandDocument: { side: 0.175, up: 0.5, down: 0.25 },
         // Photo frame search (vision/frame.ts): how far from the face mask, as a multiple of its size, a border may be.
         frame: { grow: { left: 1.3, right: 1.3, up: 0.8, down: 2 }, maxArea: 14, edgeStrength: 28, edgeShare: 0.6 },
       },

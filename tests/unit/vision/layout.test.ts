@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { adaptiveInk } from '../../../src/core/detect/vision/ink';
-import { aadhaarBackAddressBlocks, aadhaarFrontNameLines, type LayoutInput } from '../../../src/core/detect/vision/layout';
+import { aadhaarBackAddressBlocks, aadhaarFrontNameLines, colourBannerBottom, panDateLine, type LayoutInput } from '../../../src/core/detect/vision/layout';
 import type { Word } from '../../../src/core/detect/types';
 
 const W = 1000;
@@ -82,6 +82,57 @@ describe('Aadhaar front: bilingual name lines found by position and ink', () => 
   });
 });
 
+describe('Aadhaar front when OCR could not read the header (fix 8)', () => {
+  function noHeader() {
+    const f = front();
+    // the header words are gone; its lettering is ink OCR could not read, plus a wide rule across the card
+    return { luma: f.luma, words: f.words.filter((w) => w.line !== 0) };
+  }
+  it('does not take the unread header for a name line: the search starts below the colour banner', () => {
+    const { luma, words } = noHeader();
+    textRow(luma, 300, 40, 340, 28); // unread header lettering
+    const found = aadhaarFrontNameLines(input(luma, words, { bannerBottom: 80 }));
+    expect(found.every((f) => f.bbox!.y >= 80)).toBe(true);
+    expect(found.some((f) => f.bbox!.y > 110 && f.bbox!.y < 160)).toBe(true);
+  });
+  it('starts a couple of lines above the English name when there is no banner either', () => {
+    const { luma, words } = noHeader();
+    textRow(luma, 300, 40, 340, 28);
+    const found = aadhaarFrontNameLines(input(luma, words, { existing: [{ category: 'name', boxes: [{ x: 300, y: 190, w: 300, h: 30 }] }] }));
+    expect(found.every((f) => f.bbox!.y > 100)).toBe(true);
+  });
+  it('rejects a line of ink across most of the card (a rule or header)', () => {
+    const { luma, words } = noHeader();
+    textRow(luma, 20, 100, 800, 24);
+    const found = aadhaarFrontNameLines(input(luma, words, { bannerBottom: 20 }));
+    expect(found.every((f) => f.bbox!.w <= W * 0.6)).toBe(true);
+  });
+});
+
+describe('colourBannerBottom', () => {
+  function card(banner: [number, number] | null) {
+    const w = 200;
+    const h = 120;
+    const px = new Uint8ClampedArray(w * h * 4).fill(245);
+    if (banner) for (let y = banner[0]; y < banner[1]; y++) for (let x = 40; x < 170; x++) px.set([240, 140, 20, 255], (y * w + x) * 4);
+    return { px, w, h };
+  }
+  it('finds the bottom edge of a coloured banner in the top part', () => {
+    const c = card([8, 20]);
+    expect(colourBannerBottom(c.px, c.w, c.h)).toBe(20);
+  });
+  it('joins stacked strokes with a small gap', () => {
+    const c = card([6, 14]);
+    for (let y = 17; y < 26; y++) for (let x = 40; x < 170; x++) c.px.set([30, 160, 30, 255], (y * c.w + x) * 4);
+    expect(colourBannerBottom(c.px, c.w, c.h)).toBe(26);
+  });
+  it('finds nothing on a plain card or when colour is only low on the page', () => {
+    expect(colourBannerBottom(card(null).px, 200, 120)).toBeNull();
+    const c = card([90, 110]);
+    expect(colourBannerBottom(c.px, c.w, c.h)).toBeNull();
+  });
+});
+
 describe('Aadhaar back: the regional address block beside the English one', () => {
   function back() {
     const luma = new Uint8Array(W * H).fill(240);
@@ -105,8 +156,49 @@ describe('Aadhaar back: the regional address block beside the English one', () =
     expect(aadhaarBackAddressBlocks(input(luma, words))).toEqual([]);
     expect(aadhaarBackAddressBlocks(input(luma, words, { existing: english, enabled: (c) => c !== 'address' }))).toEqual([]);
   });
+  it('does not search into a QR code beside the address (found without decoding it)', () => {
+    const { luma, words } = back();
+    textRow(luma, 920, 150, 60, 110); // QR-like ink at the right end
+    const found = aadhaarBackAddressBlocks(input(luma, words, { existing: [...english, { category: 'qr', boxes: [{ x: 900, y: 140, w: 90, h: 130 }] }] }));
+    for (const f of found) expect(f.bbox!.x + f.bbox!.w).toBeLessThanOrEqual(900);
+  });
+  it('anchors on the main English block, not on scraps of script that English-only OCR read as words', () => {
+    const { luma, words } = back();
+    const scraps = { category: 'address', boxes: [{ x: 276, y: 150, w: 88, h: 22 }, { x: 80, y: 230, w: 200, h: 22 }] };
+    const found = aadhaarBackAddressBlocks(input(luma, words, { existing: [scraps, ...english] }));
+    expect(found).toHaveLength(1);
+    expect(found[0].bbox!.x).toBeLessThanOrEqual(45);
+    expect(found[0].bbox!.x + found[0].bbox!.w).toBeLessThanOrEqual(560);
+  });
   it('finds nothing when there is no script beside it', () => {
     const { words } = back();
     expect(aadhaarBackAddressBlocks(input(new Uint8Array(W * H).fill(240), words, { existing: english }))).toEqual([]);
+  });
+});
+
+describe('PAN: the date of birth found by position when OCR never read it', () => {
+  function pan() {
+    const luma = new Uint8Array(W * H).fill(240);
+    textRow(luma, 100, 150, 400, 26); // father's name (read)
+    textRow(luma, 100, 215, 200, 14); // the "Date of Birth" label (small)
+    textRow(luma, 100, 250, 170, 26); // the date, not read
+    textRow(luma, 600, 250, 200, 20); // a signature to the right: not part of the search
+    const words = [word(1, 'FATHER', 100, 150, 200, 26, 0), word(2, 'NAME', 310, 150, 190, 26, 0)];
+    const existing = [{ category: 'name', boxes: [{ x: 100, y: 90, w: 400, h: 26 }] }, { category: 'name', boxes: [{ x: 100, y: 150, w: 400, h: 26 }] }];
+    return { luma, words, existing };
+  }
+  it('takes the second ink line below the father line (the first is the label)', () => {
+    const { luma, words, existing } = pan();
+    const f = panDateLine(input(luma, words, { existing }));
+    expect(f).toHaveLength(1);
+    expect(f[0].category).toBe('dob');
+    expect(f[0].bbox!.y).toBeGreaterThan(240);
+    expect(f[0].bbox!.x + f[0].bbox!.w).toBeLessThan(560);
+  });
+  it('does nothing when a date was already found, or the names were not', () => {
+    const { luma, words, existing } = pan();
+    expect(panDateLine(input(luma, words, { existing: [...existing, { category: 'dob', boxes: [{ x: 1, y: 1, w: 10, h: 10 }] }] }))).toEqual([]);
+    expect(panDateLine(input(luma, words, { existing: existing.slice(0, 1) }))).toEqual([]);
+    expect(panDateLine(input(luma, words, { existing, enabled: (c) => c !== 'dob' }))).toEqual([]);
   });
 });

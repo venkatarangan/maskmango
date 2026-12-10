@@ -8,6 +8,7 @@ import { canvasToBlob, context2d, createCanvas, releaseCanvas, type AnyCanvas } 
 import { CancelledError } from '../load/errors';
 import type { RawWord } from '../load/geometry';
 import { binariseRgba } from './binarise';
+import { enhanceForOcr } from './enhance';
 import { languageFile, languageString, sanitizeLanguages } from './languages';
 
 const base = import.meta.env.BASE_URL.replace(/\/$/, '');
@@ -46,7 +47,8 @@ export async function warmOcrCache(): Promise<void> {
   }
 }
 
-let worker: Promise<TesseractWorker> | null = null;
+let worker: Promise<TesseractWorker> | null = null; // English only: always read first
+let langWorker: Promise<TesseractWorker> | null = null; // English plus the chosen languages, a second pass
 let extraLanguages: string[] = []; // chosen in Settings, besides English
 let busy = 0; // recognitions in flight
 let onProgress: ((fraction: number) => void) | null = null;
@@ -64,8 +66,8 @@ export async function setOcrLanguages(codes: readonly string[]): Promise<void> {
 
 export const ocrLanguages = (): string => languageString(extraLanguages);
 
-function makeWorker(logger: (m: { status: string; progress: number }) => void): Promise<TesseractWorker> {
-  return createWorker(ocrLanguages(), OEM.LSTM_ONLY, {
+function makeWorker(logger: (m: { status: string; progress: number }) => void, languages: string = ocrLanguages()): Promise<TesseractWorker> {
+  return createWorker(languages, OEM.LSTM_ONLY, {
     ...OCR_PATHS,
     workerBlobURL: false, // start the worker straight from our own file, not from a blob: URL
     cacheMethod: 'none', // the service worker already caches the data; no copy in IndexedDB
@@ -73,14 +75,32 @@ function makeWorker(logger: (m: { status: string; progress: number }) => void): 
   });
 }
 
+/**
+ * The English-only worker. English is always read alone first: a combined English + Hindi model reads Latin text
+ * worse than English alone (a PAN card lost its name and number that way), so the combined model is a SECOND pass
+ * whose words are added to the first (see recognizePage), never a replacement for it.
+ */
 function getWorker(): Promise<TesseractWorker> {
-  worker ??= makeWorker((m) => {
-    if (m.status === 'recognizing text') onProgress?.(m.progress);
-  }).catch((err) => {
+  worker ??= makeWorker(
+    (m) => {
+      if (m.status === 'recognizing text') onProgress?.(m.progress);
+    },
+    config.ocr.languages.join('+'),
+  ).catch((err) => {
     worker = null;
     throw err;
   });
   return worker;
+}
+
+function getLangWorker(): Promise<TesseractWorker> {
+  langWorker ??= makeWorker((m) => {
+    if (m.status === 'recognizing text') onProgress?.(m.progress);
+  }).catch((err) => {
+    langWorker = null;
+    throw err;
+  });
+  return langWorker;
 }
 
 export interface OcrPrepared {
@@ -103,6 +123,8 @@ export interface PrepareOptions {
   scale?: number;
   /** Turn the page into pure black and white (Otsu threshold). */
   binarise?: boolean;
+  /** Grey, stretched levels and sharpened edges (small soft pictures; see ocr/enhance.ts). */
+  enhance?: boolean;
 }
 
 /** Grayscale copy at OCR size, encoded as PNG (what Tesseract reads fastest). */
@@ -117,6 +139,7 @@ export async function prepareForOcr(source: AnyCanvas, options: PrepareOptions =
   ctx.drawImage(source, 0, 0, w, h);
   const img = ctx.getImageData(0, 0, w, h);
   if (options.binarise) binariseRgba(img.data);
+  else if (options.enhance) enhanceForOcr(img.data, w, h);
   else {
     const d = img.data;
     for (let i = 0; i < d.length; i += 4) {
@@ -152,13 +175,17 @@ function wordsOf(data: RecognizeData, scale: number): RawWord[] {
   return out;
 }
 
-/** Recognise text on a full-resolution canvas; boxes come back in that canvas's pixel coordinates. */
-export async function recognize(source: AnyCanvas, progress?: (fraction: number) => void): Promise<RawWord[]> {
-  const { blob, scale } = await prepareForOcr(source);
+export interface PassOptions extends PrepareOptions {
+  /** Read with the English + chosen languages model instead of English alone. */
+  languages?: boolean;
+}
+
+export async function recognizePass(source: AnyCanvas, options: PassOptions, progress?: (fraction: number) => void): Promise<RawWord[]> {
+  const { blob, scale } = await prepareForOcr(source, options);
   busy++;
   armIdleDispose();
   try {
-    const w = await getWorker();
+    const w = await (options.languages ? getLangWorker() : getWorker());
     onProgress = progress ?? null;
     const { data } = await w.recognize(blob, {}, { blocks: true });
     return wordsOf(data, scale);
@@ -166,6 +193,35 @@ export async function recognize(source: AnyCanvas, progress?: (fraction: number)
     onProgress = null;
     busy--;
   }
+}
+
+/** Recognise text on a full-resolution canvas (English); boxes come back in that canvas's pixel coordinates. */
+export async function recognize(source: AnyCanvas, progress?: (fraction: number) => void): Promise<RawWord[]> {
+  return recognizePass(source, {}, progress);
+}
+
+/** Pictures with a long edge up to this are also read from an enlarged, sharpened copy (cards, screenshots, phone photos of cards). */
+const enhanceable = (width: number, height: number) => Math.max(width, height) <= config.ocr.enhance.maxLongEdge;
+
+/**
+ * Reads a picture in up to three passes and returns each pass's words as a reading of their own (see
+ * load/passes.ts): English alone; then, for a small picture, English from an enlarged and sharpened copy (small
+ * soft cards lose numbers and labels in the plain pass); then, when document languages are chosen, English plus
+ * those languages. Each reading is searched on its own and the findings are joined, so no pass can lose what
+ * another found.
+ */
+export async function recognizeReadings(source: AnyCanvas, options: { enhance?: boolean; progress?: (fraction: number) => void; passes?: PassOptions[] } = {}): Promise<RawWord[][]> {
+  const passes: PassOptions[] = [{}];
+  if (options.passes) passes.push(...options.passes);
+  else if (options.enhance !== false && enhanceable(source.width, source.height)) {
+    const e = config.ocr.enhance;
+    const scale = Math.min(e.scale, e.maxPixels / Math.max(source.width, source.height));
+    passes.push({ scale }, { enhance: true, scale });
+  }
+  if (extraLanguages.length) passes.push({ languages: true });
+  const readings: RawWord[][] = [];
+  for (let i = 0; i < passes.length; i++) readings.push(await recognizePass(source, passes[i], (f) => options.progress?.((i + f) / passes.length)));
+  return readings;
 }
 
 export interface IndependentOptions {
@@ -185,12 +241,17 @@ export async function recognizeIndependent(
   options: IndependentOptions,
   progress?: (done: number, total: number) => void,
   signal?: AbortSignal,
-): Promise<RawWord[][]> {
-  const w = await makeWorker(() => {});
-  const stop = () => void w.terminate().catch(() => {});
+): Promise<RawWord[][][]> {
+  const w = await makeWorker(() => {}, config.ocr.languages.join('+'));
+  // With document languages chosen, a second worker reads each page with English + those languages and its words are added.
+  const w2 = extraLanguages.length ? await makeWorker(() => {}) : null;
+  const stop = () => {
+    void w.terminate().catch(() => {});
+    void w2?.terminate().catch(() => {});
+  };
   signal?.addEventListener('abort', stop, { once: true });
   try {
-    const out: RawWord[][] = [];
+    const out: RawWord[][][] = [];
     for (let i = 0; i < pages.length; i++) {
       if (signal?.aborted) throw new CancelledError();
       progress?.(i, pages.length);
@@ -200,7 +261,9 @@ export async function recognizeIndependent(
       const { blob, scale: used } = await prepareForOcr(page, { scale, binarise: options.binarise });
       try {
         const { data } = await w.recognize(blob, {}, { blocks: true });
-        out.push(wordsOf(data, used));
+        const readings = [wordsOf(data, used)];
+        if (w2) readings.push(wordsOf((await w2.recognize(blob, {}, { blocks: true })).data, used));
+        out.push(readings);
       } catch (err) {
         if (signal?.aborted) throw new CancelledError();
         throw err;
@@ -211,6 +274,7 @@ export async function recognizeIndependent(
   } finally {
     signal?.removeEventListener('abort', stop);
     await w.terminate().catch(() => {});
+    await w2?.terminate().catch(() => {});
   }
 }
 
@@ -239,9 +303,10 @@ export async function recognizeRegions(source: AnyCanvas, regions: { x: number; 
 /** Stops the OCR worker and frees its memory (the last image stays in the WASM heap until then). */
 export async function disposeOcr(): Promise<void> {
   if (busy > 0) return; // something is being read right now: leave it alone
-  const p = worker;
+  const workers = [worker, langWorker];
   worker = null;
-  if (p) await (await p.catch(() => null))?.terminate();
+  langWorker = null;
+  for (const p of workers) if (p) await (await p.catch(() => null))?.terminate();
 }
 
 let idleTimer: ReturnType<typeof setTimeout> | undefined;

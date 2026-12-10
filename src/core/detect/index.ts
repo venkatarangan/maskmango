@@ -3,8 +3,10 @@ import { config, type CategoryId } from '../../config';
 import type { Finding, Word } from './types';
 import { buildLines, digitRunViews, lineView, wordsInRange, type TextView } from './text';
 import { buildLabelIndex, labelFindings } from './labels/engine';
-import { findMrz, rules, type RuleContext } from './rules';
-import { templateFindings, type DocType } from './templates';
+import { analyseMrz, rules, type RuleContext } from './rules';
+import type { MrzData } from './rules/mrz';
+import { mrzEcho } from './rules/mrzEcho';
+import { detectDocTypes, templateFindings, type DocType } from './templates';
 import { mergeFindings } from './merge';
 import { normaliseText } from './normalise';
 
@@ -17,11 +19,17 @@ export interface DetectOptions {
   enabled?: Partial<Record<CategoryId, boolean>>;
   /** ISO region for phone numbers, e.g. "IN". */
   region?: string;
+  /** Document kinds known from elsewhere (another reading of the same page): added to the ones recognised here. */
+  docTypes?: readonly DocType[];
+  /** What the MRZ of another reading of the same page says: its values are looked for in this one too. */
+  mrz?: readonly MrzData[];
 }
 
 export interface DetectResult {
   findings: Finding[];
   docTypes: DocType[];
+  /** What the page's MRZ lines say (for the other readings of the same page). */
+  mrz: MrzData[];
 }
 
 /** Region from the browser locale ("en-IN" -> "IN"), or the config default. */
@@ -48,7 +56,13 @@ export function detect(rawWords: Word[], options: DetectOptions = {}): DetectRes
   const region = options.region ?? localeRegion();
 
   const lines = buildLines(words);
-  const idx = buildLabelIndex(lines);
+  // What kind of document is this? Decided first (from header words or from structure: an MRZ, a 4-4-4 number
+  // with a date and a gender word ...) because it changes how strictly numbers are validated and whether
+  // garbled labels are accepted.
+  const mrz = analyseMrz(lines);
+  const docTypes = [...new Set<DocType>([...detectDocTypes({ lines, views: lines.map((l) => lineView(l)) }, { mrz: mrz.data.length > 0 || (options.mrz?.length ?? 0) > 0 }), ...(options.docTypes ?? [])])];
+  const docSet = new Set<DocType>(docTypes);
+  const idx = buildLabelIndex(lines, { fuzzy: docTypes.length > 0 });
   const found: Finding[] = [];
 
   // Rules over the line text and over digit-joined runs.
@@ -58,6 +72,7 @@ export function detect(rawWords: Word[], options: DetectOptions = {}): DetectRes
     for (const { kind, view } of views) {
       const ctx: RuleContext = {
         region,
+        docTypes: docSet,
         hint: (hintKind, start) => {
           const w = view.wordAt[Math.min(start, view.wordAt.length - 1)];
           return w >= 0 && idx.hint(hintKind, li, w);
@@ -73,13 +88,15 @@ export function detect(rawWords: Word[], options: DetectOptions = {}): DetectRes
       }
     }
   });
-  if (enabled('passport')) found.push(...findMrz(lines));
+  if (enabled('passport')) found.push(...mrz.findings);
+  // What the MRZ says (number, names, date of birth) is looked for elsewhere on the page too.
+  found.push(...mrzEcho(lines, [...mrz.data, ...(options.mrz ?? []).map((d) => ({ ...d, lines: [] }))], enabled));
 
   found.push(...labelFindings(idx, enabled));
-  const tpl = templateFindings(idx, found, enabled);
+  const tpl = templateFindings(idx, found, enabled, docTypes);
   found.push(...tpl.findings);
 
-  return { findings: mergeFindings(found.filter((f) => enabled(f.category))), docTypes: tpl.docTypes };
+  return { findings: mergeFindings(found.filter((f) => enabled(f.category))), docTypes: tpl.docTypes, mrz: mrz.data };
 }
 
 export function detectFindings(words: Word[], options: DetectOptions = {}): Finding[] {
