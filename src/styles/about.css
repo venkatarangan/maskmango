@@ -10,6 +10,17 @@
   line-height: 36px;
   margin-bottom: 12px;
 }
+/* The social preview card, shown as the page's picture */
+.about .hero {
+  margin: 4px 0 20px;
+}
+.about .hero img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 12px;
+  box-shadow: var(--elev-1);
+}
 .about h2 {
   font-size: 20px;
   line-height: 28px;

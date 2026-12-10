@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.7 (December 2026)
+
+- About page: the MaskMango preview card is shown under the page title. It is kept for offline use once the page has been opened.
+
 ## 0.5.6 (December 2026)
 
 More fixes from real cards.

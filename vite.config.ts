@@ -97,6 +97,12 @@ export default defineConfig({
             handler: 'CacheFirst',
             options: { cacheName: 'maskmango-optional-v1', cacheableResponse: { statuses: [200] } },
           },
+          {
+            // The About page's picture (also the link-preview image): kept once seen, so the page works offline too.
+            urlPattern: ({ url }) => url.pathname === '/social-preview.jpg',
+            handler: 'CacheFirst',
+            options: { cacheName: 'maskmango-optional-v1', cacheableResponse: { statuses: [200] } },
+          },
         ],
         importScripts: ['share-target-sw.js'],
         navigateFallback: '/index.html',
