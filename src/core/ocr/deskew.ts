@@ -161,3 +161,46 @@ export function levelling(width: number, height: number, angle: number): Levelli
     },
   };
 }
+
+/** How peaky the ink's projection onto one axis is: squared bin counts against an even spread (1 = no lines at all). */
+function peakiness(values: Int32Array, offset: number, length: number): number {
+  const bins = new Float64Array(length + 1);
+  let n = 0;
+  for (let i = offset; i < values.length; i += 2) {
+    bins[values[i]]++;
+    n++;
+  }
+  if (!n) return 0;
+  let s = 0;
+  for (let i = 0; i < bins.length; i++) s += bins[i] * bins[i];
+  return (s * length) / (n * n);
+}
+
+/**
+ * How much of a page's print runs sideways: the peakiness of the ink's columns over that of its rows. Upright text
+ * puts its ink in rows, so this stays near or below 1 (ID cards, letters and photos measure 0.5 to 1.05); a page
+ * scanned on its side, or a passport data page beside an upright one, measures 1.3 and more. 0 when there is no ink.
+ */
+export function sidewaysScore(source: GreyImage): number {
+  const g = reduceGrey(source);
+  if (g.width < 40 || g.height < 40) return 0;
+  const pts = inkPoints(g);
+  if (pts.length / 2 < 400) return 0;
+  const rows = peakiness(pts, 1, g.height);
+  return rows > 0 ? peakiness(pts, 0, g.width) / rows : 0;
+}
+
+/**
+ * Turning a w x h picture a quarter: `turns` = 1 is 90 degrees clockwise, 3 is 90 degrees anticlockwise. `back` maps
+ * a box on the turned picture (w and h swapped) to the box on the original. Exact: a quarter turn needs no resampling.
+ */
+export function quarterTurn(width: number, height: number, turns: 1 | 3): { width: number; height: number; back(box: BBox): BBox } {
+  return {
+    width: height,
+    height: width,
+    back(b) {
+      // clockwise: (x, y) -> (H - y, x), so a turned (u, v) came from (v, H - u); anticlockwise: (x, y) -> (y, W - x)
+      return turns === 1 ? { x: b.y, y: height - (b.x + b.w), w: b.h, h: b.w } : { x: width - (b.y + b.h), y: b.x, w: b.h, h: b.w };
+    },
+  };
+}

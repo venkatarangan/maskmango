@@ -24,7 +24,7 @@ const DOB_ANCHOR = new RegExp(`\\bdob\\b|d\\.o\\.b|year\\s+of\\s+birth|date\\s+o
 /** male / female / transgender in English and every supported language. */
 const GENDER_WORD = new RegExp(`(?<![\\p{L}\\p{M}])(?:male|female|transgender|${genderWordsPattern()})(?![\\p{L}\\p{M}])`, 'iu');
 
-export type DocType = 'aadhaar-front' | 'aadhaar-back' | 'pan' | 'passport' | 'voter';
+export type DocType = 'aadhaar-front' | 'aadhaar-back' | 'pan' | 'passport' | 'voter' | 'ssn-card';
 
 /** What the page is searched for besides its text (the MRZ is found by its own detector). */
 export interface DocEvidence {
@@ -52,6 +52,13 @@ type TemplateRule =
   | { kind: 'addressFrom'; start: RegExp }
   /** An address block that ends at a line holding a PIN code (labelled or not) and reaches up over the lines above it. */
   | { kind: 'addressUpTo'; pin: RegExp; maxLines: number }
+  /** The `count` lines right below the first line matching `anchor` (numbers too: a file or passport number), within a normal line gap. */
+  | { kind: 'below'; anchor: RegExp; category: CategoryId; count: number; skip?: number; until?: RegExp }
+  /**
+   * A number OCR could only half read (a card's patterned background): a token of `minDigits` or more digits (dashes
+   * allowed) is masked as `category`, and with `nameBelow` the line of capitals right under it as the holder's name.
+   */
+  | { kind: 'numberToken'; category: CategoryId; minDigits: number; nameBelow?: boolean }
   /** A line that holds nothing but a date: on these cards that is the date of birth. */
   | { kind: 'dateLine'; category: CategoryId }
   /** A date anywhere on the card, except on lines that say it is an issue or print date. */
@@ -76,6 +83,8 @@ const DATE_LIKE = /(?<![\d/.-])\d{2}[/.\- ]?\d{2}[/.\- ]?\d{4}(?![\d])/;
 /** A date with at least one real separator (a bare run of digits could be a number). */
 const DATE_SEPARATED = /(?<![\d/.-])\d{2}(?:[/.\-]\s*\d{2}[/.\- ]?|\s?\d{2}[/.\-])\d{4}(?![\d])/;
 const DATE_ONLY = /^[^\p{L}\p{N}]*\d{2}\s*[/.\-]?\s*\d{2}\s*[/.\-]?\s*\d{4}[^\p{L}\p{N}]*$/u;
+/** The first label of the passport's back page, as OCR reads it ("Name of Father/Legal Guardian", "Name Father/Legal Guardian"). */
+const PASSPORT_BACK = /name\s+(?:of\s+)?(?:father|mother|spouse)|father\s*\/\s*legal\s+guardian/i;
 const PAN_TOKEN = /(?<![A-Za-z0-9])[A-Z]{5}\d{4}[A-Z](?![A-Za-z0-9])/;
 
 // ---- what is on the page ----
@@ -249,15 +258,27 @@ export const templates: Template[] = [
       { kind: 'afterHeader', header: /income\s+tax\s+department|tax\s*dep|आयकर\s*विभाग|govt\.?\s+of\s+india|government\s+of\s+india/i, category: 'name', count: 2, unlessLabelled: true },
       // New (e-PAN) layout: the holder's name is the line above the "Father's Name" label.
       { kind: 'above', anchor: fatherLabel, category: 'name', maxLines: 1 },
+      // Bilingual layout of the 2000s: "नाम /NAME" (OCR: "INAME", "|NAME") over the name, which may take two lines.
+      { kind: 'below', anchor: /^(?!.*(?:father|पिता)).*(?:^|[\s\/|(\[])[\/|Il1]?name\b/i, category: 'name', count: 2, until: /father|पिता|date\s+of\s+birth|signature/i },
       // Either layout: the only date on the card is the date of birth.
       { kind: 'dateLine', category: 'dob' },
     ],
   },
   {
     id: 'passport',
-    detect: (f) => f.mrz || (f.hasRegex(/passport|republic\s+of\s+india/i) || f.has('passport', 'republic of india')) && (f.hasRegex(/sur\s*name|given\s+name|place\s+of\s+birth|date\s+of\s+expiry|nationality/i) || f.has('surname', 'given names', 'place of birth', 'date of expiry', 'nationality')),
+    detect: (f) =>
+      f.mrz ||
+      ((f.hasRegex(/passport|republic\s+of\s+india/i) || f.has('passport', 'republic of india')) && (f.hasRegex(/sur\s*name|given\s+name|place\s+of\s+birth|date\s+of\s+expiry|nationality/i) || f.has('surname', 'given names', 'place of birth', 'date of expiry', 'nationality'))) ||
+      // the back (address) page of an Indian passport: the parents' and spouse's names, the address, the old passport and file number
+      (PASSPORT_BACK.test(f.text) && f.hasRegex(/passport|file\s*n[o0]/i)),
     boilerplate: GOV,
     rules: [
+      // Back page: under "Name of Father/Legal Guardian" come the father's, mother's and spouse's names (their own small labels are often not read)...
+      { kind: 'below', anchor: PASSPORT_BACK, category: 'name', count: 3 },
+      // ...then the address, up to the old passport number's own label (older passports print the PIN without "PIN:")...
+      { kind: 'below', anchor: PASSPORT_BACK, category: 'address', count: 7, skip: 3, until: /passport\s*n[o0]|file\s*n[o0]/i },
+      // ...and the old passport number with its date and place of issue, then the file number.
+      { kind: 'below', anchor: /passport\s*n[o0].{0,12}(?:date|issue)|old\s+passport/i, category: 'passport', count: 2 },
       { kind: 'label', label: /(?:^|\s)sur\s*name/i, category: 'name', as: 'name' },
       { kind: 'label', label: /given\s+names?\s*(?:\(s\))?/i, category: 'name', as: 'name' },
       { kind: 'label', label: /name\s+of\s+(?:father|mother|spouse|legal\s+guardian)/i, category: 'name', as: 'name' },
@@ -274,6 +295,13 @@ export const templates: Template[] = [
       { kind: 'label', label: /elector['’`]?s?\s*name/i, category: 'name', as: 'name' },
       { kind: 'label', label: /relation['’`]?s?\s*name|father['’`]?s?\s*name|husband['’`]?s?\s*name/i, category: 'name', as: 'name' },
     ],
+  },
+  {
+    // A US Social Security card: the number, then "This number has been established for", then the name.
+    id: 'ssn-card',
+    detect: (f) => f.hasRegex(/s[o0]cial\s*secur/i) && (f.hasRegex(/established\s+for|account\s+number|social\s+security\s+card|ssa\.gov/i) || f.has('social security card', 'this number has been established for')),
+    boilerplate: /social\s*secur|established\s+for|signature|not\s+valid|valid\s+for\s+work|employment|dhs\s+authorization|united\s+states|administration/i,
+    rules: [{ kind: 'numberToken', category: 'ssn', minDigits: 7, nameBelow: true }],
   },
 ];
 
@@ -424,6 +452,43 @@ export function templateFindings(idx: LabelIndex, existing: Finding[], enabled: 
           }
           const ids = wordIds(taken);
           if (ids.length) findings.push({ category: 'address', wordIds: ids, source: 'template', confidence: 0.75 });
+          break;
+        }
+        case 'below': {
+          // Lines with nothing readable on them (specks, a hologram read as junk) are passed over and not counted.
+          const anchor = idx.views.findIndex((v) => rule.anchor.test(v.text));
+          if (anchor < 0) break;
+          let prev = idx.lines[anchor];
+          let seen = 0;
+          for (let k = anchor + 1; k < idx.lines.length && seen < (rule.skip ?? 0) + rule.count; k++) {
+            const l = idx.lines[k];
+            const solid = l.words.filter(usable);
+            if (!solid.some((w) => letters(w.text) + (w.text.match(/\d/g) ?? []).length >= 3)) continue;
+            if (l.bbox.y - (prev.bbox.y + prev.bbox.h) > Math.max(prev.height, l.height) * 3) break;
+            if (rule.until?.test(idx.views[k].text)) break;
+            prev = l;
+            if (seen++ < (rule.skip ?? 0)) continue;
+            const ids = wordIds(solid);
+            if (ids.length) findings.push({ category: rule.category, wordIds: ids, source: 'template', confidence: 0.7 });
+          }
+          break;
+        }
+        case 'numberToken': {
+          idx.lines.forEach((l, li) => {
+            const tokens = l.words.filter((w) => (w.text.replace(/[-–\s]/g, '').match(/\d/g) ?? []).length >= rule.minDigits && /^[^\p{L}]*\d[\d\-–]*[^\p{L}]*$/u.test(w.text));
+            if (!tokens.length || /\d{3}[-.\s]\d{3}[-.\s]\d{4}/.test(idx.views[li].text) || DATE_SEPARATED.test(idx.views[li].text)) return;
+            findings.push({ category: rule.category, wordIds: tokens.map((w) => w.id), source: 'template', confidence: 0.6 });
+            if (!rule.nameBelow || !enabled('name')) return;
+            for (let k = li + 1; k < idx.lines.length && k <= li + 3; k++) {
+              const n = idx.lines[k];
+              if (n.bbox.y - (l.bbox.y + l.bbox.h) > Math.max(l.height, n.height) * 4) break;
+              const solid = n.words.filter((w) => usable(w) && (w.conf ?? 100) >= 60 && /^[A-Z][A-Z.'\-]*$/.test(w.text));
+              if (solid.filter((w) => w.text.length >= 2).length >= 2 && !t.boilerplate.test(idx.views[k].text)) {
+                findings.push({ category: 'name', wordIds: solid.map((w) => w.id), source: 'template', confidence: 0.6 });
+                break;
+              }
+            }
+          });
           break;
         }
         case 'dateLine':

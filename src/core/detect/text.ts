@@ -138,8 +138,15 @@ export function digitRunViews(line: Line): TextView[] {
     }
     run = [];
   };
+  // Two numbers printed on one line far apart (an e-Aadhaar repeats the number on both halves of its cut-out card) are
+  // not one number: a gap wider than a few digits ends the run.
+  const farGap = Math.max(4, line.height * 2.5);
+  let prev: Word | null = null;
   line.words.forEach((w, i) => {
     const d = numericForm(w.text);
+    const gap = prev ? w.bbox.x - (prev.bbox.x + prev.bbox.w) : 0;
+    prev = w;
+    if (d !== null && gap > farGap) flush();
     if (d === null) {
       flush();
       return;

@@ -6,7 +6,7 @@ import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import { config } from '../../config';
 import { createCanvas, context2d, type AnyCanvas } from '../canvas';
 import { scanImages, type OpsTable, type PageImages } from './dpi';
-import { charWeight, textItemWords, type RawWord, type TextMeasure } from './geometry';
+import { charWeight, dropRepeatedWords, textItemWords, type RawWord, type TextMeasure } from './geometry';
 import { UserError } from './errors';
 
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
@@ -115,7 +115,7 @@ export function textLayerWords(text: TextContentLike, transform: number[]): RawW
     if (!measures.has(key)) measures.set(key, measurer(family));
     out.push(...textItemWords({ str: item.str, transform: item.transform, width: item.width, height: item.height }, transform, measures.get(key)));
   }
-  return out;
+  return dropRepeatedWords(out);
 }
 
 /**

@@ -9,7 +9,7 @@ import { buildLines } from '../text';
 import { findingBoxes } from '../boxes';
 import type { BBox, Finding, Word } from '../types';
 import type { DocType } from '../templates';
-import { aadhaarBackAddressBlocks, aadhaarFrontNameLines, colourBannerBottom, panDateLine } from './layout';
+import { aadhaarBackAddressBlocks, aadhaarFrontNameLines, colourBannerBottom, panDateLine, panPhotoBox } from './layout';
 import { clearBoxes, signatureBox, type Ink } from './ink';
 import { cropRegion, pageInk } from './page';
 import { context2d, releaseCanvas } from '../../canvas';
@@ -17,6 +17,7 @@ import { config } from '../../../config';
 import type { SceneSession } from '../scene/client';
 import { faceMask } from './faces';
 import { snapToInk } from './snap';
+import { containment } from './geometry';
 
 export interface VisionInput {
   page: AnyCanvas;
@@ -57,14 +58,17 @@ export async function detectVision(input: VisionInput): Promise<VisionResult> {
   const aadhaarFront = input.docTypes.includes('aadhaar-front');
   const aadhaarBack = input.docTypes.includes('aadhaar-back');
   const pan = input.docTypes.includes('pan');
-  const wantLayout = (aadhaarFront && enabled('name')) || (aadhaarBack && enabled('address')) || (pan && enabled('dob'));
+  const wantLayout = (aadhaarFront && enabled('name')) || (aadhaarBack && enabled('address')) || (pan && (enabled('dob') || enabled('face')));
 
   if (enabled('qr') || wantLayout) {
     try {
       const { detectBarcodes } = await import('./barcode');
       // a code is expected on an Aadhaar or PAN card (not a passport: its barcode is a 1D strip found without the square-patch search)
       const expectCode = input.docTypes.some((d) => d.startsWith('aadhaar') || d === 'pan');
-      qrBoxes = (await detectBarcodes(page, { signal, noUpscale: input.quick, expectCode, idPage: input.docTypes.length > 0 })).boxes;
+      const codes = await detectBarcodes(page, { signal, noUpscale: input.quick, expectCode, idPage: input.docTypes.length > 0 });
+      // A code found by its look alone (not decoded) that holds words read clearly is printing: a header, an address block.
+      const located = codes.located ?? [];
+      qrBoxes = codes.boxes.filter((b) => !located.some((l) => containment(l, b) > 0.5 && containment(b, l) > 0.5) || !holdsText(b, input.words));
       if (enabled('qr')) out.push(...asFindings('qr', qrBoxes, 0.9));
       found.push({ category: 'qr', boxes: qrBoxes });
     } catch (err) {
@@ -122,6 +126,8 @@ export async function detectVision(input: VisionInput): Promise<VisionResult> {
         if (aadhaarFront) out.push(...aadhaarFrontNameLines(layoutInput));
         if (aadhaarBack) out.push(...aadhaarBackAddressBlocks(layoutInput));
         if (pan) out.push(...panDateLine(layoutInput));
+        // the photo the face model could not find (an old, faded picture): where PAN cards print it
+        if (pan && enabled('face') && !faceBoxes.length && input.scene) out.push(...panPhotoBox(layoutInput));
       }
       if (signatureLabels.length) {
         const ink = clearBoxes(raw, [...confident, ...qrBoxes, ...faceBoxes], 1);
@@ -154,6 +160,18 @@ function banner(page: AnyCanvas): number | undefined {
 /** Categories whose boxes are one line of printing each (an address block is left alone). */
 const SNAPPED = new Set<string>(['name', 'dob', 'aadhaar', 'pan', 'passport', 'phone', 'sex']);
 
+/** Two or more words read clearly (three letters or digits, confident or from a text layer) with their centre in the box. */
+export function holdsText(box: BBox, words: Word[]): boolean {
+  let n = 0;
+  for (const w of words) {
+    if ((w.conf ?? 100) < 60 || !/[\p{L}\p{N}]{3,}/u.test(w.text)) continue;
+    const cx = w.bbox.x + w.bbox.w / 2;
+    const cy = w.bbox.y + w.bbox.h / 2;
+    if (cx >= box.x && cx <= box.x + box.w && cy >= box.y && cy <= box.y + box.h && ++n >= 2) return true;
+  }
+  return false;
+}
+
 /**
  * On a recognised card the box of each text finding is cut down to its ink (snap.ts): OCR boxes on small soft pictures
  * can be several times taller than the printing and would hide what must stay visible. Other findings are unchanged.
@@ -169,8 +187,11 @@ export function snapFindings(page: AnyCanvas, findings: Finding[], words: Word[]
 
 /** snapFindings over a given ink map. */
 export function snapFindingsToInk(ink: Ink, findings: Finding[], words: Word[]): Finding[] {
+  const sideways = new Set(words.filter((w) => w.sideways).map((w) => w.id));
   return findings.map((f) => {
     if (!SNAPPED.has(f.category) || !f.wordIds?.length || f.bbox) return f;
+    // snapping cuts a line box to the ink of its rows: print running down the page has columns, not rows
+    if (f.wordIds.some((id) => sideways.has(id))) return f;
     const boxes = findingBoxes(f, words);
     const snapped = boxes.map((b) => snapToInk(b, ink));
     return snapped.some((b, i) => b !== boxes[i]) ? { ...f, snapped } : f;

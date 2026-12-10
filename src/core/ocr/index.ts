@@ -7,9 +7,10 @@ import { config } from '../../config';
 import { canvasToBlob, context2d, createCanvas, releaseCanvas, type AnyCanvas } from '../canvas';
 import { CancelledError } from '../load/errors';
 import type { RawWord } from '../load/geometry';
+import type { BBox } from '../detect/types';
 import { binariseRgba } from './binarise';
 import { enhanceForOcr, normaliseContrast } from './enhance';
-import { estimateSkew, levelling, type Levelling } from './deskew';
+import { estimateSkew, levelling, quarterTurn, sidewaysScore, type Levelling } from './deskew';
 import { languageFile, languageString, sanitizeLanguages } from './languages';
 
 const base = import.meta.env.BASE_URL.replace(/\/$/, '');
@@ -219,21 +220,7 @@ function pageEdgeGrey(source: AnyCanvas): number {
 /** The angle the text of a picture slopes by (degrees, down to the right), judged on a reduced copy. 0 for a level page. */
 export async function skewOf(source: AnyCanvas): Promise<number> {
   if (!config.ocr.deskew) return 0;
-  const k = Math.min(1, 900 / Math.max(source.width, source.height));
-  const w = Math.max(1, Math.round(source.width * k));
-  const h = Math.max(1, Math.round(source.height * k));
-  const small = createCanvas(w, h);
-  try {
-    const ctx = context2d(small, { willReadFrequently: true });
-    ctx.imageSmoothingQuality = 'high';
-    ctx.drawImage(source, 0, 0, w, h);
-    const d = ctx.getImageData(0, 0, w, h).data;
-    const grey = new Uint8Array(w * h);
-    for (let i = 0, p = 0; i < grey.length; i++, p += 4) grey[i] = (d[p] * 77 + d[p + 1] * 150 + d[p + 2] * 29) >> 8;
-    return estimateSkew({ data: grey, width: w, height: h }).angle;
-  } finally {
-    releaseCanvas(small);
-  }
+  return estimateSkew(greyThumb(source)).angle;
 }
 
 type RecognizeData = Awaited<ReturnType<TesseractWorker['recognize']>>['data'];
@@ -280,6 +267,68 @@ export async function recognizePass(source: AnyCanvas, options: PassOptions, pro
   }
 }
 
+/** Grey pixels of a copy reduced to at most `longEdge` (for the cheap page measures: skew, sideways print). */
+function greyThumb(source: AnyCanvas, longEdge = 900): { data: Uint8Array; width: number; height: number } {
+  const k = Math.min(1, longEdge / Math.max(source.width, source.height));
+  const w = Math.max(1, Math.round(source.width * k));
+  const h = Math.max(1, Math.round(source.height * k));
+  const small = createCanvas(w, h);
+  try {
+    const ctx = context2d(small, { willReadFrequently: true });
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(source, 0, 0, w, h);
+    const d = ctx.getImageData(0, 0, w, h).data;
+    const grey = new Uint8Array(w * h);
+    for (let i = 0, p = 0; i < grey.length; i++, p += 4) grey[i] = (d[p] * 77 + d[p + 1] * 150 + d[p + 2] * 29) >> 8;
+    return { data: grey, width: w, height: h };
+  } finally {
+    releaseCanvas(small);
+  }
+}
+
+/** Does part of the page's print run sideways (see ocr/deskew.ts `sidewaysScore`)? */
+export function hasSidewaysText(source: AnyCanvas): boolean {
+  return config.ocr.sideways.enabled && sidewaysScore(greyThumb(source)) >= config.ocr.sideways.minScore;
+}
+
+const strongWords = (words: RawWord[]) => words.filter((w) => (w.conf ?? 0) >= 80 && (w.text.match(/[\p{L}\p{N}]/gu) ?? []).length >= 3).length;
+
+/**
+ * Reads the page from a copy turned a quarter each way: sideways print, such as a passport data page scanned on its
+ * side, is only legible that way. Both turns are read quickly at the standard size; the one with more confident words
+ * is read again enlarged and sharpened (small print), and the better of its two readings is kept. The words keep boxes in
+ * the turned copy's frame (lines run left to right there, which the detectors need) with `pageBox` saying where each is
+ * on the page. Empty when neither turn reads clearly.
+ */
+export async function recognizeSideways(source: AnyCanvas, progress?: (fraction: number) => void): Promise<RawWord[]> {
+  const read = async (turns: 1 | 3, pass: PassOptions, step: number): Promise<RawWord[]> => {
+    const t = quarterTurn(source.width, source.height, turns);
+    const turned = createCanvas(t.width, t.height);
+    try {
+      const ctx = context2d(turned);
+      ctx.translate(t.width / 2, t.height / 2);
+      ctx.rotate(((turns === 1 ? 90 : -90) * Math.PI) / 180);
+      ctx.drawImage(source, -source.width / 2, -source.height / 2);
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      const words = await recognizePass(turned, { ...pass, angle: await skewOf(turned) }, (f) => progress?.((step + f) / 3));
+      return words.map((w) => ({ ...w, pageBox: t.back(w.bbox) }));
+    } finally {
+      releaseCanvas(turned);
+    }
+  };
+  const quick = [await read(1, {}, 0), await read(3, {}, 1)];
+  const scores = quick.map(strongWords);
+  const turn = scores[1] > scores[0] ? 1 : 0;
+  if (!scores[turn]) return [];
+  let best = quick[turn];
+  const { main } = extraScales(source.height, source.width, medianWordHeight(best));
+  if (main > 1.25) {
+    const fine = await read(turn === 0 ? 1 : 3, { enhance: true, scale: main }, 2);
+    if (strongWords(fine) > scores[turn]) best = fine;
+  }
+  return strongWords(best) >= config.ocr.sideways.minStrongWords ? best : [];
+}
+
 /** Recognise text on a full-resolution canvas (English); boxes come back in that canvas's pixel coordinates. */
 export async function recognize(source: AnyCanvas, progress?: (fraction: number) => void): Promise<RawWord[]> {
   return recognizePass(source, { angle: await skewOf(source) }, progress);
@@ -319,7 +368,7 @@ export function extraScales(width: number, height: number, wordHeight: number): 
  *  3. when document languages are chosen, English plus those languages.
  * Each reading is searched on its own and the findings are joined, so no pass can lose what another found.
  */
-export async function recognizeReadings(source: AnyCanvas, options: { enhance?: boolean; progress?: (fraction: number) => void; passes?: PassOptions[] } = {}): Promise<RawWord[][]> {
+export async function recognizeReadings(source: AnyCanvas, options: { enhance?: boolean; progress?: (fraction: number) => void; passes?: PassOptions[]; sideways?: boolean } = {}): Promise<RawWord[][]> {
   const started = Date.now();
   const e = config.ocr.enhance;
   const angle = await skewOf(source);
@@ -350,6 +399,12 @@ export async function recognizeReadings(source: AnyCanvas, options: { enhance?: 
     const isLanguages = !!extras[i].languages;
     if (!isLanguages && !options.passes && Date.now() - started > e.budgetMs) continue;
     readings.push(await recognizePass(source, extras[i], (f) => report(i + 1, f)));
+  }
+  // 4. print that runs sideways (a passport data page scanned on its side): read from a quarter-turned copy. Cheap to
+  //    rule out (a projection of the ink), so it is only read when the page has some.
+  if (options.sideways !== false && !options.passes && hasSidewaysText(source)) {
+    const turned = await recognizeSideways(source, (f) => report(total() - 1, f));
+    if (turned.length) readings.push(turned);
   }
   return readings;
 }
@@ -408,10 +463,19 @@ export async function recognizeIndependent(
   }
 }
 
-/** OCR over parts of a canvas (pictures placed on a digital PDF page); boxes come back in the whole canvas's coordinates. */
-export async function recognizeRegions(source: AnyCanvas, regions: { x: number; y: number; w: number; h: number }[], progress?: (fraction: number) => void): Promise<RawWord[]> {
-  const out: RawWord[] = [];
+/**
+ * OCR over parts of a canvas (pictures placed on a digital PDF page), each read like a picture of its own (several
+ * readings, see `recognizeReadings`). Returns readings over the whole canvas: reading k holds every region's k-th
+ * reading, boxes in the whole canvas's coordinates and line numbers kept apart between regions.
+ */
+export async function recognizeRegions(
+  source: AnyCanvas,
+  regions: { x: number; y: number; w: number; h: number }[],
+  options: { enhance?: boolean; progress?: (fraction: number) => void } = {},
+): Promise<RawWord[][]> {
+  const out: RawWord[][] = [];
   const pad = 4;
+  const LINES_APART = 100_000;
   for (let i = 0; i < regions.length; i++) {
     const x = Math.max(0, Math.floor(regions[i].x - pad));
     const y = Math.max(0, Math.floor(regions[i].y - pad));
@@ -421,8 +485,13 @@ export async function recognizeRegions(source: AnyCanvas, regions: { x: number; 
     const crop = createCanvas(w, h);
     context2d(crop).drawImage(source, x, y, w, h, 0, 0, w, h);
     try {
-      const words = await recognize(crop, (f) => progress?.((i + f) / regions.length));
-      for (const word of words) out.push({ ...word, line: undefined, bbox: { ...word.bbox, x: word.bbox.x + x, y: word.bbox.y + y } });
+      const readings = await recognizeReadings(crop, { enhance: options.enhance, progress: (f) => options.progress?.((i + f) / regions.length) });
+      const shift = (b: BBox) => ({ ...b, x: b.x + x, y: b.y + y });
+      readings.forEach((words, k) => {
+        out[k] ??= [];
+        // a sideways reading keeps its own frame for `bbox` (still offset, so regions stay apart) and its page box moves with the region
+        for (const word of words) out[k].push({ ...word, line: (word.line ?? 0) + i * LINES_APART, bbox: shift(word.bbox), ...(word.pageBox ? { pageBox: shift(word.pageBox) } : {}) });
+      });
     } finally {
       releaseCanvas(crop);
     }

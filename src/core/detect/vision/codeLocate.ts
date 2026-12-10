@@ -541,6 +541,47 @@ export function hasQuietZone(g: Grey, box: BBox): number {
   return ok;
 }
 
+/**
+ * How evenly a box is covered by code-like texture: the box is cut into n x n cells and the share of cells that hold both
+ * dark and light (between 20 and 80 percent dark, against the box's own mid grey) is returned. A QR code's modules fill
+ * the square to its corners (1.0 for a sharp code, 0.6 and up for a blurred or tiny one); an emblem, a signature or a
+ * photo leaves whole cells blank or solid (0.25 to 0.56 on the ID cards this was tuned on).
+ */
+export function evenTexture(g: Grey, b: BBox, n = 4): number {
+  const x0 = Math.max(0, Math.floor(b.x));
+  const y0 = Math.max(0, Math.floor(b.y));
+  const x1 = Math.min(g.width, Math.ceil(b.x + b.w));
+  const y1 = Math.min(g.height, Math.ceil(b.y + b.h));
+  if (x1 - x0 < n || y1 - y0 < n) return 0;
+  const hist = new Uint32Array(256);
+  for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) hist[g.data[y * g.width + x]]++;
+  const total = (x1 - x0) * (y1 - y0);
+  const pct = (p: number) => {
+    let c = 0;
+    for (let i = 0; i < 256; i++) if ((c += hist[i]) >= p * total) return i;
+    return 255;
+  };
+  const mid = (pct(0.15) + pct(0.85)) / 2;
+  const cw = (x1 - x0) / n;
+  const ch = (y1 - y0) / n;
+  let good = 0;
+  for (let cy = 0; cy < n; cy++) {
+    for (let cx = 0; cx < n; cx++) {
+      let dark = 0;
+      let all = 0;
+      for (let y = Math.floor(y0 + cy * ch); y < Math.floor(y0 + (cy + 1) * ch); y++) {
+        for (let x = Math.floor(x0 + cx * cw); x < Math.floor(x0 + (cx + 1) * cw); x++) {
+          all++;
+          if (g.data[y * g.width + x] < mid) dark++;
+        }
+      }
+      const f = all ? dark / all : 0;
+      if (f >= 0.2 && f <= 0.8) good++;
+    }
+  }
+  return good / (n * n);
+}
+
 /** Squares of the texture map that are nearly all texture, largest first: a code is one, a text block (with line gaps) is not. */
 export function squarePatches(g: Grey): BBox[] {
   const long = Math.max(g.width, g.height);
@@ -697,6 +738,9 @@ export function locateCodes(grey: Grey, opts: LocateOptions = {}): CodeBoxes {
     return { x: x0, y: y0, w: Math.min(grey.width, b.x + b.w) - x0, h: Math.min(grey.height, b.y + b.h) - y0 };
   };
   const sane = (b: BBox) => b.w > 8 && b.h > 8 && area(b) < grey.width * grey.height * (opts.idPage ? 0.6 : 0.25);
+  // The lenient searches (an ID page, the texture fallback) also find an emblem, a photo, a signature or a seal: a code is
+  // two-tone and its modules fill the whole square.
+  if (opts.idPage || opts.fallback) qrBoxes = qrBoxes.filter((b) => toneIsBinary(grey, b) && evenTexture(grey, b) >= 0.6);
   const barsOut = merge(bars.map(clip).filter(sane)).filter((b) => !qrBoxes.some((q) => intersection(q, b) > area(b) * 0.5));
   return { qr: qrBoxes.map(clip).filter(sane), bars: barsOut };
 }

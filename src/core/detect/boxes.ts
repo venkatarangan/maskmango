@@ -121,6 +121,30 @@ function withIdLabel(box: BBox, words: Word[], own: Set<number>): BBox {
   return best ? unionBox([box, best.bbox]) : box;
 }
 
+/**
+ * The box of a finding's words on one line, cut where the words stand far apart: two cards scanned side by side share
+ * text lines, and a finding with words on both (a template or a reading that ran across) must not become one bar over
+ * the gap between them, hiding what is printed there. Far is more than six line heights.
+ */
+function lineSegments(words: Word[]): BBox[] {
+  if (words.length < 2 || words.some((w) => w.sideways)) return [unionBox(words.map((w) => w.bbox))];
+  const sorted = [...words].sort((a, b) => a.bbox.x - b.bbox.x);
+  const far = median(sorted.map((w) => w.bbox.h)) * 6;
+  const out: BBox[] = [];
+  let run: BBox[] = [sorted[0].bbox];
+  let right = sorted[0].bbox.x + sorted[0].bbox.w;
+  for (const w of sorted.slice(1)) {
+    if (w.bbox.x - right > far) {
+      out.push(unionBox(run));
+      run = [];
+    }
+    run.push(w.bbox);
+    right = Math.max(right, w.bbox.x + w.bbox.w);
+  }
+  out.push(unionBox(run));
+  return out;
+}
+
 /** One box per text line for a finding: the union of its words on that line. Box findings give their box. */
 export function findingBoxes(finding: Finding, words: Word[]): BBox[] {
   if (finding.bbox && !finding.wordIds?.length) return [finding.bbox];
@@ -131,13 +155,13 @@ export function findingBoxes(finding: Finding, words: Word[]): BBox[] {
     const w = byId.get(id);
     if (w) found.push(w);
   }
-  const byLine = new Map<number, BBox[]>();
+  const byLine = new Map<number, Word[]>();
   for (const w of sanitiseWidths(tightWords(found))) {
     const list = byLine.get(w.line) ?? [];
-    list.push(w.bbox);
+    list.push(w);
     byLine.set(w.line, list);
   }
-  let boxes = [...byLine.values()].map(unionBox).sort((a, b) => a.y - b.y);
+  let boxes = [...byLine.values()].flatMap(lineSegments).sort((a, b) => a.y - b.y);
   if (finding.category === 'aadhaar') boxes = boxes.map((b) => withIdLabel(b, words, new Set(found.map((w) => w.id))));
   // An address is one block: its lines are masked as one rectangle (ragged line ends and the gaps between
   // lines are not left showing).

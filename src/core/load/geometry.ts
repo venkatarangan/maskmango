@@ -9,6 +9,8 @@ export interface RawWord {
   conf?: number;
   /** Line number from the OCR engine, when it gave one. */
   line?: number;
+  /** A word read from a quarter-turned copy: `bbox` is in that copy's frame (where its lines run left to right), this is where it is on the page. */
+  pageBox?: BBox;
 }
 
 export type Matrix = [number, number, number, number, number, number];
@@ -189,8 +191,33 @@ export function wordsFromOcr(raw: RawWord[]): Word[] {
   const out: Word[] = [];
   groups.forEach((g, lineIndex) => {
     g.sort((p, q) => p.bbox.x - q.bbox.x);
-    for (const w of g) out.push({ id: out.length, text: w.text, bbox: w.bbox, line: lineIndex, ...(w.conf !== undefined ? { conf: w.conf } : {}) });
+    for (const w of g) out.push({ id: out.length, text: w.text, bbox: w.bbox, line: lineIndex, ...(w.conf !== undefined ? { conf: w.conf } : {}), ...(w.pageBox ? { pageBox: w.pageBox } : {}) });
   });
+  return out;
+}
+
+/**
+ * Some PDFs draw their text twice, the second copy a pixel or two off, to fake bold (UIDAI's e-Aadhaar letter does).
+ * The text layer then holds every word twice and a number reads "7 7 4 4 1 1 ...", which no rule recognises. A word
+ * with the same text as an earlier one and nearly the same box is that copy: it is dropped.
+ */
+export function dropRepeatedWords(words: RawWord[]): RawWord[] {
+  const out: RawWord[] = [];
+  const near = (a: BBox, b: BBox) => {
+    const tol = Math.max(2, Math.min(a.h, b.h) * 0.25);
+    return Math.abs(a.x - b.x) <= tol && Math.abs(a.y - b.y) <= tol && Math.abs(a.w - b.w) <= tol && Math.abs(a.h - b.h) <= tol;
+  };
+  for (const w of words) {
+    // only recent words can be the copy (each string is drawn twice in a row); a bounded look-back keeps this linear
+    let dup = false;
+    for (let i = out.length - 1; i >= Math.max(0, out.length - 64); i--) {
+      if (out[i].text === w.text && near(out[i].bbox, w.bbox)) {
+        dup = true;
+        break;
+      }
+    }
+    if (!dup) out.push(w);
+  }
   return out;
 }
 

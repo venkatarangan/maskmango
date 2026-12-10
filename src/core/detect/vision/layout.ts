@@ -249,3 +249,58 @@ export function panDateLine(input: LayoutInput): Finding[] {
   const date = lines[1];
   return [{ category: 'dob', bbox: date, source: 'template', confidence: 0.5 }];
 }
+
+/**
+ * The photo on a PAN card the face model did not find (an old, washed-out black-and-white picture): PAN cards print it
+ * at the left, beside the column of name, father's name and date of birth, below the PAN and above the signature.
+ * The box is the ink in that room (text OCR read and codes already cleared from `input.ink`). Only when the column is
+ * known (a name or date found) and the room holds a solid block of ink of photo size; otherwise nothing.
+ */
+export function panPhotoBox(input: LayoutInput): Finding[] {
+  const column = input.existing.filter((e) => e.category === 'name' || e.category === 'dob').flatMap((e) => e.boxes);
+  if (!column.length) return [];
+  const pan = input.existing.filter((e) => e.category === 'pan').flatMap((e) => e.boxes);
+  const left = Math.min(...column.map((b) => b.x));
+  const lineH = Math.max(8, Math.min(...column.map((b) => b.h)));
+  const top = pan.length ? Math.max(...pan.map((b) => b.y + b.h)) : Math.max(0, Math.min(...column.map((b) => b.y)) - lineH * 3);
+  const signature = input.words.filter((w) => /signature|हस्ताक्षर/i.test(w.text) && w.bbox.y > top && w.bbox.x < left);
+  const bottom = signature.length ? Math.min(...signature.map((w) => w.bbox.y)) : Math.max(...column.map((b) => b.y + b.h));
+  const room = { x: 0, y: top, w: left - lineH * 0.5, h: bottom - top };
+  const short = Math.min(input.page.width, input.page.height);
+  if (room.w < short * 0.15 || room.h < short * 0.2) return [];
+  // rows and columns of the room that carry ink, ignoring thin lines (a card edge, a scan border)
+  const ink = input.ink;
+  const r = { x0: Math.max(0, Math.floor(room.x * ink.scale)), y0: Math.max(0, Math.floor(room.y * ink.scale)), x1: Math.min(ink.width, Math.ceil((room.x + room.w) * ink.scale)), y1: Math.min(ink.height, Math.ceil((room.y + room.h) * ink.scale)) };
+  const cols = new Array(r.x1 - r.x0).fill(0);
+  const rows = new Array(r.y1 - r.y0).fill(0);
+  for (let y = r.y0; y < r.y1; y++) {
+    for (let x = r.x0; x < r.x1; x++) {
+      if (!ink.data[y * ink.width + x]) continue;
+      cols[x - r.x0]++;
+      rows[y - r.y0]++;
+    }
+  }
+  // a photo's ink runs across many rows and columns; a border or rule is a single thin line
+  const span = (counts: number[], across: number) => {
+    const min = Math.max(2, across * 0.06);
+    let a = -1;
+    let b = -1;
+    counts.forEach((c, i) => {
+      if (c >= min) {
+        if (a < 0) a = i;
+        b = i;
+      }
+    });
+    return a < 0 ? null : [a, b];
+  };
+  const cx = span(cols, r.y1 - r.y0);
+  const cy = span(rows, r.x1 - r.x0);
+  if (!cx || !cy) return [];
+  const box = { x: (r.x0 + cx[0]) / ink.scale, y: (r.y0 + cy[0]) / ink.scale, w: (cx[1] - cx[0] + 1) / ink.scale, h: (cy[1] - cy[0] + 1) / ink.scale };
+  if (Math.min(box.w, box.h) < short * 0.12) return [];
+  let filled = 0;
+  for (let y = r.y0 + cy[0]; y <= r.y0 + cy[1]; y++) for (let x = r.x0 + cx[0]; x <= r.x0 + cx[1]; x++) filled += ink.data[y * ink.width + x];
+  if (filled / ((cx[1] - cx[0] + 1) * (cy[1] - cy[0] + 1)) < 0.06) return [];
+  const pad = lineH * 0.3;
+  return [{ category: 'face', bbox: { x: Math.max(0, box.x - pad), y: Math.max(0, box.y - pad), w: box.w + 2 * pad, h: box.h + 2 * pad }, source: 'vision', confidence: 0.55 }];
+}

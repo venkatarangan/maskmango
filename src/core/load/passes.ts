@@ -19,6 +19,11 @@ function overlapShare(inner: BBox, outer: BBox): number {
   return w > 0 && h > 0 ? (w * h) / Math.max(1e-9, inner.w * inner.h) : 0;
 }
 
+/** A word of a quarter-turned reading as the page holds it: its page box, no frame of its own. */
+function onPage({ pageBox, ...rest }: Word): Word {
+  return { ...rest, bbox: pageBox ?? rest.bbox, sideways: true };
+}
+
 const key = (t: string) => t.toUpperCase().replace(/[^\p{L}\p{N}]/gu, '');
 
 /** The page's word list and, per reading, the mapping of its words into it. Reading 0 is the primary one and is kept whole. */
@@ -29,7 +34,16 @@ export function combineReadings(readings: Word[][]): { words: Word[]; readings: 
   for (let k = 1; k < readings.length; k++) {
     const lineBase = Math.max(-1, ...words.map((w) => w.line)) + 1;
     const known = words.filter((w) => !readings[k].includes(w)); // words of earlier readings, as the page holds them
-    for (const w of readings[k]) {
+    for (const own of readings[k]) {
+      // A word of a quarter-turned reading is kept where it is on the page (the reading keeps its own frame), and always as a
+      // word of its own: what the upright reading made of sideways print is junk whose boxes and lines do not fit it.
+      if (own.pageBox) {
+        const id = nextId++;
+        words.push({ ...onPage(own), id, line: lineBase + own.line });
+        out[k].toPage.set(own.id, id);
+        continue;
+      }
+      const w = own;
       let best: Word | null = null;
       let bestScore = 0;
       for (const a of known) {

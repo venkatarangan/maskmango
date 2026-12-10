@@ -13,7 +13,7 @@ import type { BBox, Finding, Word } from './detect/types';
 import { ENCODABLE } from './export/image';
 import { maskedFileName } from './export/filename';
 import { CancelledError } from './load/errors';
-import { dropDuplicateOcr, groupIntoLines, wordsFromOcr } from './load/geometry';
+import { groupIntoLines, wordsFromOcr, type RawWord } from './load/geometry';
 import { combineReadings, type Reading } from './load/passes';
 import { detectReadings } from './detect/readings';
 import type { DocType } from './detect/templates';
@@ -222,6 +222,35 @@ async function detectPage(ctx: PageContext, notes: Set<string>): Promise<PageDet
   }
 }
 
+/**
+ * OCR of the pictures placed on a digital page. A picture pasted small holds more detail than the page raster shows (a
+ * card photographed sharply, shown two inches wide): when the pictures are clearly sharper, the page is rendered again
+ * at up to `config.ocr.regionMaxUpscale` times (within the raster size limit) for reading only, and the word boxes are
+ * brought back to the page raster.
+ */
+async function readRegions(
+  page: import('pdfjs-dist').PDFPageProxy,
+  canvas: AnyCanvas,
+  regions: import('./load/dpi').ImageRegion[],
+  scale: number,
+  info: { widthPt: number; heightPt: number },
+  read: (raster: AnyCanvas, rects: BBox[]) => Promise<RawWord[][]>,
+): Promise<RawWord[][]> {
+  const pdf = await import('./load/pdf');
+  const want = Math.min(config.ocr.regionMaxUpscale, Math.max(...regions.map((r) => r.native)));
+  const hiScale = Math.min(scale * want, pdf.safeScale(info.widthPt, info.heightPt, scale * want * 72));
+  const k = hiScale / scale;
+  if (k < 1.2) return read(canvas, regions);
+  const { canvas: hi } = await pdf.renderPage(page, hiScale);
+  try {
+    const at = (b: BBox, f: number): BBox => ({ x: b.x * f, y: b.y * f, w: b.w * f, h: b.h * f });
+    const readings = await read(hi, regions.map((r) => at(r, k)));
+    return readings.map((ws) => ws.map((w) => ({ ...w, bbox: at(w.bbox, 1 / k), ...(w.pageBox ? { pageBox: at(w.pageBox, 1 / k) } : {}) })));
+  } finally {
+    releaseCanvas(hi);
+  }
+}
+
 /** Boxes of words the page OCR read confidently: the scene search does not read those regions again. */
 function coveredBoxes(words: Word[]) {
   return words.filter((w) => (w.conf ?? 100) >= 70 && /[\p{L}\p{N}]{2,}/u.test(w.text)).map((w) => w.bbox);
@@ -301,24 +330,29 @@ async function processPdf(file: File, opts: ProcessOptions): Promise<ProcessResu
         const regions = wholePage ? [] : ocrImageRegions(info.images, transform, canvas);
         const ocrProgress = (fraction: number) => onProgress?.({ stage: 'reading', page: i, pages: n, fraction });
         let words: Word[];
-        if (wholePage || regions.length > config.ocr.pdfMaxImageRegions) {
+        let readings: Reading[] | undefined;
+        if (wholePage || regions.length) {
           usedOcr = true;
-          const { recognize, setOcrLanguages } = await import('./ocr');
+          const { recognizeReadings, recognizeRegions, setOcrLanguages } = await import('./ocr');
           await setOcrLanguages(settings.languages ?? []);
-          const ocr = await recognize(canvas, ocrProgress);
-          words = groupIntoLines([...layerWords, ...dropDuplicateOcr(layerWords, ocr)]);
-        } else if (regions.length) {
-          usedOcr = true;
-          const { recognizeRegions, setOcrLanguages } = await import('./ocr');
-          await setOcrLanguages(settings.languages ?? []);
-          const ocr = await recognizeRegions(canvas, regions, ocrProgress);
-          words = groupIntoLines([...layerWords, ...dropDuplicateOcr(layerWords, ocr)]);
+          // Scans and placed pictures are read like photos: several readings (enlarged, sharpened, sideways print), each
+          // searched on its own. Long documents get the plain reading only, to keep the time reasonable.
+          const enhance = n <= config.ocr.pdfEnhanceMaxPages;
+          const ocr =
+            wholePage || regions.length > config.ocr.pdfMaxImageRegions
+              ? await recognizeReadings(canvas, { enhance, progress: ocrProgress })
+              : await readRegions(page, canvas, regions, scale, info, (raster, rects) => recognizeRegions(raster, rects, { enhance, progress: ocrProgress }));
+          // The text layer (when there is one) is the first reading: OCR words that repeat it map onto its words.
+          const layer = groupIntoLines(layerWords);
+          const combined = combineReadings([...(layer.length ? [layer] : []), ...ocr.map((r) => wordsFromOcr(r))]);
+          words = combined.words;
+          readings = combined.readings;
         } else words = groupIntoLines(layerWords);
         checkAbort(signal);
 
         onProgress?.({ stage: 'finding', page: i, pages: n });
         const detection = await detectPage(
-          { canvas, words, settings, signal, mayHaveFaces: scanned || info.images.count > 0, quick: n > 3, onDetail: (detail, fraction) => onProgress?.({ stage: 'finding', page: i, pages: n, detail, fraction }) },
+          { canvas, words, readings, settings, signal, mayHaveFaces: scanned || info.images.count > 0, quick: n > 3, onDetail: (detail, fraction) => onProgress?.({ stage: 'finding', page: i, pages: n, detail, fraction }) },
           problems,
         );
         const findings = detection.findings;

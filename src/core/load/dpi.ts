@@ -95,6 +95,11 @@ export interface RasterRect {
   h: number;
 }
 
+/** A picture's place in the raster, and how many of its own pixels fall on one raster pixel. */
+export interface ImageRegion extends RasterRect {
+  native: number;
+}
+
 /**
  * Pictures on a page that may hold text worth reading: at least `minAreaShare` of the page, or at least
  * `minEdgePx` on both edges, as drawn in the raster. `viewport` is the pdf.js viewport transform (scale
@@ -106,8 +111,8 @@ export function ocrImageRegions(
   raster: { width: number; height: number },
   minAreaShare = config.ocr.pdfImageMinAreaRatio,
   minEdgePx = config.ocr.pdfImageMinEdgePx,
-): RasterRect[] {
-  const out: RasterRect[] = [];
+): ImageRegion[] {
+  const out: ImageRegion[] = [];
   for (const img of images.placed) {
     const m = multiply(viewport, img.ctm);
     const xs: number[] = [];
@@ -123,7 +128,9 @@ export function ocrImageRegions(
     const w = x1 - x0;
     const h = y1 - y0;
     if (w <= 0 || h <= 0) continue;
-    if ((w * h) / (raster.width * raster.height) >= minAreaShare || (w >= minEdgePx && h >= minEdgePx)) out.push({ x: x0, y: y0, w, h });
+    // the picture's own pixels per raster pixel (a sharp photo pasted small has more detail than the page raster shows)
+    const native = Math.max(img.pixelsW, img.pixelsH) / Math.max(1, Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)));
+    if ((w * h) / (raster.width * raster.height) >= minAreaShare || (w >= minEdgePx && h >= minEdgePx)) out.push({ x: x0, y: y0, w, h, native });
   }
   return out.sort((a, b) => b.w * b.h - a.w * a.h);
 }

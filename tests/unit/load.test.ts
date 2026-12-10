@@ -190,7 +190,12 @@ describe('ocrImageRegions (pictures on a digital page worth reading)', () => {
     const images = place(200, 120, 50, 600); // 24000 pt2 of 484704: 5%
     expect(hasLargeImage(images, 612, 792)).toBe(false);
     const [r] = ocrImageRegions(images, viewport, raster);
-    expect(r).toEqual({ x: 100, y: 1584 - 2 * (600 + 120), w: 400, h: 240 });
+    // 300 of its own pixels across 400 raster pixels: 0.75 per raster pixel
+    expect(r).toEqual({ x: 100, y: 1584 - 2 * (600 + 120), w: 400, h: 240, native: 0.75 });
+  });
+  it('tells how much sharper a picture is than the raster it is drawn on', () => {
+    const [r] = ocrImageRegions(place(100, 100, 10, 10, 600), viewport, raster); // 600 px over 200 raster px
+    expect(r.native).toBe(3);
   });
   it('picks a picture that is 150 px on both edges even when it is under 3% of the page', () => {
     expect(ocrImageRegions(place(80, 80, 10, 10), viewport, raster)).toHaveLength(1); // 160 px square, 1.3%

@@ -9,7 +9,7 @@ const TALL_BY_NATURE = new Set<string>(['address', 'face', 'qr', 'signature', 'v
 
 /** Median height of the words OCR read with some confidence; 0 when there are too few to judge by. */
 export function medianLineHeight(words: Word[]): number {
-  const hs = words.filter((w) => (w.conf ?? 100) >= 50 && (w.text.match(/[\p{L}\p{N}]/gu) ?? []).length >= 2 && w.bbox.h > 0).map((w) => w.bbox.h).sort((a, b) => a - b);
+  const hs = words.filter((w) => !w.sideways && (w.conf ?? 100) >= 50 && (w.text.match(/[\p{L}\p{N}]/gu) ?? []).length >= 2 && w.bbox.h > 0).map((w) => w.bbox.h).sort((a, b) => a - b);
   return hs.length >= 4 ? hs[Math.floor(hs.length / 2)] : 0;
 }
 
@@ -20,6 +20,9 @@ export function boundTallBoxes(findings: Finding[], words: Word[], maxLines = 3)
   return findings.filter((f) => {
     if (TALL_BY_NATURE.has(f.category)) return true;
     const boxes = findingBoxes(f, words);
-    return !boxes.some((b) => b.h > line * maxLines);
+    // a line read from a quarter-turned copy runs down the page: its thickness is the box's width
+    const ids = new Set(f.wordIds ?? []);
+    const sideways = ids.size > 0 && words.some((w) => w.sideways && ids.has(w.id));
+    return !boxes.some((b) => (sideways ? b.w : b.h) > line * maxLines);
   });
 }

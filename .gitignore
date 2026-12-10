@@ -9,6 +9,8 @@ playwright-report/
 # Notes for Claude and build session notes (kept local)
 CLAUDE.md
 session-notes*.md
+# Session handover notes (kept local)
+handover/
 
 # Real documents must never be committed; test data is synthetic and generated
 tests/fixtures/real/

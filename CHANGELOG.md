@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.5.3 (December 2026)
+
+Fixes found on real Aadhaar, eAadhaar, PAN, voter ID and passport scans: fewer masks on the card's own printing, more of the personal details caught.
+
+- QR codes: the emblem, the coloured header, a photo, a seal or a signature is no longer taken for a QR code. A box the lenient search finds must be two-toned and evenly patterned all over, and a box with readable words in it is dropped.
+- The issuer's own helpline and e-mail (UIDAI's 1947, 1800 300 1947, help@uidai.gov.in) and Indian toll-free 1800 numbers are no longer masked.
+- eAadhaar PDFs that paint every letter twice (for a bold look) are read once, so the Aadhaar number is found; two numbers printed far apart on one line are found separately.
+- Passport pages scanned sideways are read turned a quarter: the machine-readable lines, the date of birth and the name are masked. On the back page, the father's, mother's and spouse's names, the address and the old passport number are masked. A stray speck before the machine-readable line no longer hides it.
+- PAN card: the name under a "NAME" label (the bilingual layout of the 2000s) is masked; an old, faded photo the face finder cannot see is masked from where PAN cards print it.
+- US Social Security card: the number and the name under it are masked, not the printed notes. Small, sharp pictures placed in a PDF are read at their own resolution.
+- A mask no longer runs as one bar across two cards printed side by side, and number-plate patterns are not looked for on ID cards.
+
 ## 0.5.2 (December 2026)
 
 Fewer false alarms on ordinary pages, and sturdier reading of crooked, dim and soft pictures of ID cards.

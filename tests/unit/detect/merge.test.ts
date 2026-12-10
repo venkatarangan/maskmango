@@ -63,7 +63,10 @@ describe('findingBoxes', () => {
     expect(boxes[0].w).toBe(110);
     // ...but a word with no confidence figure (a PDF text layer) or a confident one is never dropped
     const far = { ...speck, conf: 95, bbox: { x: 400, y: 20, w: 50, h: 20 }, text: 'KUMAR' };
-    expect(findingBoxes(f('name', [...words.map((w) => w.id), 99]), [...words, far])[0].w).toBeGreaterThan(300);
+    const kept = findingBoxes(f('name', [...words.map((w) => w.id), 99]), [...words, far]);
+    expect(kept.some((b) => b.x <= 400 && b.x + b.w >= 450)).toBe(true);
+    // (far apart on the line, it gets a box of its own: no bar over the gap between them)
+    expect(kept).toHaveLength(2);
   });
   it('returns the box of a box finding', () => {
     const box = { x: 1, y: 2, w: 3, h: 4 };

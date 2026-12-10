@@ -63,6 +63,22 @@ export function onlyDates(text: string): boolean {
   return rest !== text && (rest.match(/\d/g) ?? []).length < 6;
 }
 
+/**
+ * A helpline or e-mail address an issuing authority prints on every card it issues (config.detect.publicContacts), or a
+ * toll-free number:
+ * compared as digits only (phones) or lower-cased without spaces (e-mail), so "1800 300 1947", "1947 1947" and
+ * "help @uidai.gov.in" all count.
+ */
+export function isPublicContact(text: string): boolean {
+  const p = config.detect.publicContacts;
+  const digits = text.replace(/\D/g, '');
+  if (digits && (p.phones as readonly string[]).some((n) => digits === n || digits === n + n)) return true;
+  // an Indian toll-free number (1800 ...) is always a business line
+  if (/^1800\d{6,7}$/.test(digits)) return true;
+  const mail = text.toLowerCase().replace(/\s+/g, '');
+  return mail.includes('@') && (p.emails as readonly string[]).includes(mail.replace(/^[^\w]+|[^\w]+$/g, ''));
+}
+
 export function detect(rawWords: Word[], options: DetectOptions = {}): DetectResult {
   const words = normaliseWords(rawWords);
   const on = { ...defaultEnabled(), ...options.enabled } as Record<string, boolean>;
@@ -99,6 +115,10 @@ export function detect(rawWords: Word[], options: DetectOptions = {}): DetectRes
           const ids = wordsInRange(view, hit.start, hit.end).map((i) => line.words[i].id);
           // a run of dates (issue and expiry dates side by side) is not a phone number, however many digits it has
           if (hit.category === 'phone' && onlyDates(wordsInRange(view, hit.start, hit.end).map((i) => line.words[i].text).join(' '))) continue;
+          // the issuer's own helpline or e-mail printed on every card (UIDAI's 1947, help@uidai.gov.in) is nobody's personal detail
+          if ((hit.category === 'phone' || hit.category === 'email') && isPublicContact(wordsInRange(view, hit.start, hit.end).map((i) => line.words[i].text).join(' '))) continue;
+          // an identity card carries no vehicle number: a plate-shaped token on one is a fragment of something else
+          if (hit.category === 'vehicle_plate' && docSet.size) continue;
           if (ids.length) found.push({ category: hit.category, wordIds: ids, source: 'rule', confidence: hit.confidence });
         }
       }

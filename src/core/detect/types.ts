@@ -21,6 +21,14 @@ export interface Word {
   conf?: number;
   /** Small-text words read in a photo: the box of the whole detected line they belong to. */
   lineBox?: BBox;
+  /**
+   * Only in a reading made from a quarter-turned copy of the page (sideways print: a passport data page scanned on
+   * its side): `bbox` is in that copy's frame, so lines run left to right for the detectors, and this is the box on the
+   * page. The page's own word list never carries it.
+   */
+  pageBox?: BBox;
+  /** A page word read from a quarter-turned copy: its line runs top to bottom on the page, so its box is tall and narrow. */
+  sideways?: boolean;
 }
 
 export type FindingSource = 'rule' | 'label' | 'template' | 'vision' | 'ner' | 'gemini-nano' | 'qwen' | 'verify' | 'manual';

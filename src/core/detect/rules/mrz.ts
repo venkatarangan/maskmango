@@ -18,9 +18,13 @@ export const FIRST_LINE = /^[PVIA][A-Z<][A-Z]{3}/;
 /** What OCR makes of the "<" filler besides K, L and a run of capitals. */
 const FILLER_LOOKALIKES = /[«‹›(\[{¢]/g;
 
+/** A speck OCR read beside the line ("~", "|", "."): nothing of the MRZ alphabet in it. */
+const speck = (t: string) => !/[A-Za-z0-9<«‹›(\[{¢]/.test(t);
+
 function compact(line: Line): string {
   return line.words
     .map((w) => w.text)
+    .filter((t) => !speck(t))
     .join('')
     .replace(FILLER_LOOKALIKES, '<')
     .replace(/\s+/g, '')
@@ -47,12 +51,13 @@ const FILLER_RUN = /[<KLC]{4,}/;
 function looksLikeGarbledMrz(line: Line): boolean {
   const raw = line.words
     .map((w) => w.text)
+    .filter((t) => !speck(t))
     .join('')
     .replace(FILLER_LOOKALIKES, '<')
     .replace(/\s+/g, '')
     .toUpperCase();
   if (raw.length < 30 || raw.length > 60) return false;
-  const longest = Math.max(...line.words.map((w) => w.text.length));
+  const longest = Math.max(...line.words.filter((w) => !speck(w.text)).map((w) => w.text.length));
   if (longest < raw.length * 0.8) return false;
   const inAlphabet = [...raw].filter((ch) => /[A-Z0-9<]/.test(ch)).length;
   if (inAlphabet < raw.length * 0.7) return false;

@@ -33,6 +33,10 @@ export const config = {
     enhance: { maxLongEdge: 3000, fixedScaleUpTo: 1400, targetHeight: 38, maxScale: 6, maxPixels: 2800, budgetMs: 8000, scanMinWords: 60, scanDownscaleTo: 2500 },
     // A page whose text slopes (0.3 to 8 degrees) is also read from a copy turned level: the OCR copy only, never the output, and the word boxes are mapped back.
     deskew: true,
+    // Print running sideways (a passport data page scanned on its side) is also read from a quarter-turned copy: only when the
+    // ink's columns are this much peakier than its rows (upright pages measure up to about 1.05, sideways ones 1.3 and more),
+    // and that reading is kept only when it holds this many confident words.
+    sideways: { enabled: true, minScore: 1.15, minStrongWords: 8 },
     // A PDF page is OCRed too when its text layer is nearly empty or a large picture covers the page.
     pdfMinTextChars: 30,
     pdfLargeImageAreaRatio: 0.25,
@@ -40,7 +44,11 @@ export const config = {
     // this share of the page, or this many pixels on both edges as rendered.
     pdfImageMinAreaRatio: 0.03,
     pdfImageMinEdgePx: 150,
-    pdfMaxImageRegions: 4, // more pictures than this: OCR the whole page instead of one region each
+    pdfMaxImageRegions: 6, // more pictures than this: OCR the whole page instead of one region each
+    // Scanned pages and placed pictures of PDFs up to this many pages are read several ways (enlarged, sharpened), like photos.
+    pdfEnhanceMaxPages: 5,
+    // Pictures sharper than the page raster are read from a render up to this many times larger (OCR only).
+    regionMaxUpscale: 2.5, // more pictures than this: OCR the whole page instead of one region each
     disposeWhenHiddenMs: 30_000, // the OCR worker is released after the page has been hidden this long
     mergeIou: 0.5, // OCR words overlapping a text-layer word by more than this are dropped
   // Spec B4: extra OCR languages, downloaded only when the visitor picks them. `bytes` is the size of the
@@ -178,6 +186,8 @@ export const config = {
 
   // Label proximity rules (Phase 1). Distances are in multiples of the line height.
   detect: {
+    // Contact details an issuing authority prints on every card it issues: never masked (digits only for phones).
+    publicContacts: { phones: ['1947', '18003001947'], emails: ['help@uidai.gov.in'] },
     addressMaxLines: 6, // an address continues over at most this many lines
     digitWindowWords: 6, // a number split into groups may be this many words long (plus stray digits around it)
     addressLineGapFactor: 1.5, // a larger vertical gap ends an address block
