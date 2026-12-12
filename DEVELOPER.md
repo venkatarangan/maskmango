@@ -142,7 +142,7 @@ The promise is "nothing leaves the device", and it is enforced, not just intende
 | Setting | Default |
 | --- | --- |
 | Limits | 10 MB per file, 50 pages, 40 megapixels per page raster |
-| Formats | JPEG, PNG, WebP, PDF; output in the same format, suffix `-masked` |
+| Formats | JPEG, PNG, WebP, PDF; output in the same format, named `masked-<random>` (or the original name plus `-masked` when "Random file name" is off) |
 | OCR | English always; the 11 optional Indian languages from Settings |
 | Mask | fill `#1c1c1c` (or black), noise Medium (grey +/- 24), padding 15 percent of line height (min 3 px) |
 | PDF resolution | the page's own image DPI clamped to 100 to 300, 150 for digital pages; Small 100 / Medium 150 / Large 300; each page stored as a JPEG at quality 0.85 |

@@ -44,6 +44,9 @@ export const config = {
     // this share of the page, or this many pixels on both edges as rendered.
     pdfImageMinAreaRatio: 0.03,
     pdfImageMinEdgePx: 150,
+    // Digital pages: what is left after erasing everything already readable (see core/load/uncovered.ts).
+    // Sizes are raster pixels.
+    pdfLeftover: { edge: 32, longRun: 64, cell: 12, minCellEdges: 4, minWidth: 24, minHeight: 8, pad: 12, upscale: 2 },
     pdfMaxImageRegions: 6, // more pictures than this: OCR the whole page instead of one region each
     // Scanned pages and placed pictures of PDFs up to this many pages are read several ways (enlarged, sharpened), like photos.
     pdfEnhanceMaxPages: 5,
@@ -163,6 +166,7 @@ export const config = {
     format: 'same' as const, // image in -> same image type; PDF in -> flattened PDF
     jpegQuality: 0.92, // used when the original's quality cannot be read
     suffix: '-masked',
+    randomName: true, // download as masked-<random>.<ext>: the original name can itself hold personal details
     producer: 'MaskMango', // the only metadata a masked PDF carries
     pdf: {
       jpegQuality: 0.85, // each page is stored as one JPEG

@@ -3,7 +3,7 @@
 import type { Page } from '@playwright/test';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
 import { test, expect } from './fixtures';
-import { downloadOutput, fixture, measure, shrink, waitForDraw, waitForPrepared, type Box, type Fixture } from './helpers';
+import { downloadOutput, fixture, measure, shrink, waitForDraw, waitForPrepared, type Box, type Fixture, randomName } from './helpers';
 import { HEAVY, scaled } from './timing';
 
 test.beforeEach(async ({ page, isMobile }) => {
@@ -149,7 +149,7 @@ test('Share with the file already built shares at once, in the tap', async ({ pa
   await expect.poll(async () => (await shared(page)).length).toBe(1);
   const [s] = await shared(page);
   expect(s.active).toBe(true);
-  expect(s.name).toBe('ssn-form-masked.webp');
+  expect(s.name).toMatch(randomName('webp'));
   expect(s.size).toBeGreaterThan(1000);
   await expect(page.getByRole('button', { name: 'Share now' })).toHaveCount(0);
 });

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.8 (December 2026)
+
+- Fix: on digital PDF pages, typed text boxes and stamps, and text drawn as shapes (outlined text), were never read, so personal details in them stayed visible. They are now read and masked. Pages of ordinary text are not slowed down; pages with tables or drawings may take a little longer.
+- Downloads and shares now use a random file name (masked-xxxxxxxx), since the original name can itself hold personal details. Untick "Random file name" next to Download to keep the original name; the choice is remembered.
+
 ## 0.5.7 (December 2026)
 
 - About page: the MaskMango preview card is shown under the page title. It is kept for offline use once the page has been opened.

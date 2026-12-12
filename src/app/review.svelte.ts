@@ -12,7 +12,8 @@ import type { IntRect } from '../core/redact';
 import { chipLabel } from './format';
 import { residualFindings, type Residual, type VerifyReport, type VerifyStage } from '../core/verify';
 import { coverageWarnings, type CoverageWarning } from '../core/verify/coverage';
-import { settings } from './settings.svelte';
+import { persist, settings } from './settings.svelte';
+import { randomFileName } from '../core/export/filename';
 
 export type VerifyState =
   | { status: 'idle' }
@@ -45,6 +46,8 @@ export class ReviewSession {
   /** A box being placed with the keyboard (page pixels), before Enter. */
   keyDraft = $state<{ page: number; x: number; y: number; w: number; h: number } | null>(null);
 
+  /** Made once per result, so the screen, Download and Share all show the same name. */
+  private readonly randomName: string;
   private urls = new Set<string>();
   private verifyAbort: AbortController | null = null;
   private prebuildTimer: ReturnType<typeof setTimeout> | undefined;
@@ -67,6 +70,7 @@ export class ReviewSession {
   constructor(result: ProcessResult) {
     this.result = result;
     this.doc = result.doc;
+    this.randomName = randomFileName(result.outputName);
     this.unsubscribe = this.doc.model.subscribe(() => {
       this.version = this.doc.model.version;
       if (this.shareReady && this.shareReady.version !== this.version) this.shareReady = null;
@@ -75,6 +79,19 @@ export class ReviewSession {
     });
     this.schedulePrebuild();
     if (settings.autoVerify) void this.runVerify(true);
+  }
+
+  /** The name the file is downloaded or shared under. */
+  get fileName(): string {
+    return settings.randomName ? this.randomName : this.doc.outputName;
+  }
+
+  get useRandomName(): boolean {
+    return settings.randomName;
+  }
+  set useRandomName(on: boolean) {
+    settings.randomName = on;
+    persist();
   }
 
   get pageCount(): number {
@@ -254,7 +271,7 @@ export class ReviewSession {
       // Nothing awaits between the check above and the click, so the file is the one for what is on screen.
       const a = document.createElement('a');
       a.href = this.track(URL.createObjectURL(blob));
-      a.download = this.doc.outputName;
+      a.download = this.fileName;
       a.rel = 'noopener';
       document.body.append(a);
       a.click();
@@ -273,7 +290,7 @@ export class ReviewSession {
   get canShare(): boolean {
     if (typeof navigator === 'undefined' || typeof navigator.canShare !== 'function') return false;
     const type = this.doc.kind === 'pdf' ? 'application/pdf' : this.doc.mime;
-    return navigator.canShare({ files: [new File([], this.doc.outputName, { type })] });
+    return navigator.canShare({ files: [new File([], this.fileName, { type })] });
   }
 
   /**
@@ -306,7 +323,7 @@ export class ReviewSession {
     let started: Promise<void>;
     try {
       // Called synchronously from the tap.
-      started = navigator.share({ files: [new File([blob], this.doc.outputName, { type: blob.type })], title: this.doc.outputName });
+      started = navigator.share({ files: [new File([blob], this.fileName, { type: blob.type })], title: this.fileName });
     } catch (e) {
       started = Promise.reject(e);
     }

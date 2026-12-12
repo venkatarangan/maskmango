@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
 import { test, expect } from './fixtures';
-import { fixture, inspectPdf, maskFile, measure, pdfPageImages, shrink, type Box } from './helpers';
+import { fixture, inspectPdf, maskFile, measure, pdfPageImages, shrink, type Box, randomName } from './helpers';
 import { HEAVY } from './timing';
 
 /** Checks a masked PDF against the fixture's sidecar: format, no text, no metadata, regions masked. */
@@ -11,7 +11,7 @@ async function checkPdf(page: import('@playwright/test').Page, name: string, exp
   const out = await maskFile(page, fx.path);
   console.log(name, '->', out.summary);
 
-  expect(out.filename).toBe(`${fx.file.replace(/\.pdf$/, '')}-masked.pdf`);
+  expect(out.filename).toMatch(randomName('pdf'));
   expect(out.bytes.subarray(0, 5).toString()).toBe('%PDF-');
 
   const info = await inspectPdf(out.bytes);

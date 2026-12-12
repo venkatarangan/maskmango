@@ -75,7 +75,7 @@
 
 <section class="result review" aria-labelledby="result-title">
   <h1 id="result-title">Your masked {result.kind === 'pdf' ? 'PDF' : 'photo'} is ready</h1>
-  <p class="filename">{result.outputName}</p>
+  <p class="filename">{session.fileName}</p>
 
   <div class="summary" data-testid="summary">
     {#if total === 0}
@@ -140,6 +140,10 @@
   {#each result.notes as note (note)}<p class="hint">{note}</p>{/each}
 
   <div class="actions" data-testid="actions" data-prepared={session.prepared}>
+    <label class="switch name-choice" title="The original file name may hold personal details">
+      <input type="checkbox" bind:checked={session.useRandomName} />
+      <span>Random file name</span>
+    </label>
     <button type="button" class="btn btn-filled" disabled={session.busy === 'download'} aria-busy={session.busy === 'download'} onclick={() => session.download()}>
       <Icon name="download" /> {session.busy === 'download' ? (session.updating ? 'Updating…' : 'Preparing…') : 'Download'}
     </button>

@@ -30,3 +30,6 @@ blob-report/
 *.tsbuildinfo
 Thumbs.db
 .vscode/
+
+# Social media drafts (kept local)
+/social/

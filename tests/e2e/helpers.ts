@@ -41,6 +41,9 @@ export function fixture(name: string): Fixture {
   return { ...meta, name, path: path.join(dir, meta.file) };
 }
 
+/** The default download name: nothing of the original one. */
+export const randomName = (ext: string) => new RegExp(`^masked-[a-z0-9]{8}\\.${ext}$`);
+
 export interface Processed {
   summary: string;
   chips: string[];

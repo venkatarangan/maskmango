@@ -449,6 +449,11 @@ button.chip:focus-visible,
   border-top: 1px solid var(--outline);
   background: var(--bg);
 }
+.result.review .actions .name-choice {
+  flex: 1 1 100%;
+  justify-content: center;
+  min-height: 32px;
+}
 
 .preview {
   padding: 0;

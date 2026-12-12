@@ -5,6 +5,7 @@ import type { PDFDocumentProxy, PDFPageProxy } from 'pdfjs-dist';
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import { config } from '../../config';
 import { createCanvas, context2d, type AnyCanvas } from '../canvas';
+import type { BBox } from '../detect/types';
 import { scanImages, type OpsTable, type PageImages } from './dpi';
 import { charWeight, dropRepeatedWords, textItemWords, type RawWord, type TextMeasure } from './geometry';
 import { UserError } from './errors';
@@ -142,20 +143,38 @@ export async function formFieldWords(page: PDFPageProxy, transform: number[]): P
   return out;
 }
 
-/** Words of one field value laid out inside its rectangle (PDF user space) as boxes in raster pixels. */
-export function fieldValueWords(value: string, rect: number[], transform: number[]): RawWord[] {
-  const rows = value.split(/\r\n|\r|\n/).filter((r) => r.trim());
-  if (!rows.length) return [];
+/** Where typed text boxes and stamps sit (raster pixels). They are drawn on the page but are not in the text layer. */
+export async function annotationBoxes(page: PDFPageProxy, transform: number[]): Promise<BBox[]> {
+  let annotations: unknown[];
+  try {
+    annotations = (await page.getAnnotations({ intent: 'display' })) as unknown[];
+  } catch {
+    return [];
+  }
+  return annotations.flatMap((raw) => {
+    const a = raw as { subtype?: string; rect?: number[]; hidden?: boolean };
+    if ((a.subtype !== 'FreeText' && a.subtype !== 'Stamp') || a.hidden || !a.rect || a.rect.length < 4) return [];
+    const box = rasterBox(a.rect, transform);
+    return box.w > 0 && box.h > 0 ? [box] : [];
+  });
+}
+
+/** A rectangle in PDF user space as a box in raster pixels. */
+function rasterBox(rect: number[], transform: number[]): BBox {
   const xs: number[] = [];
   const ys: number[] = [];
   for (const [px, py] of [[rect[0], rect[1]], [rect[2], rect[3]]] as [number, number][]) {
     xs.push(transform[0] * px + transform[2] * py + transform[4]);
     ys.push(transform[1] * px + transform[3] * py + transform[5]);
   }
-  const x0 = Math.min(...xs);
-  const y0 = Math.min(...ys);
-  const w = Math.abs(xs[1] - xs[0]);
-  const h = Math.abs(ys[1] - ys[0]);
+  return { x: Math.min(...xs), y: Math.min(...ys), w: Math.abs(xs[1] - xs[0]), h: Math.abs(ys[1] - ys[0]) };
+}
+
+/** Words of one field value laid out inside its rectangle (PDF user space) as boxes in raster pixels. */
+export function fieldValueWords(value: string, rect: number[], transform: number[]): RawWord[] {
+  const rows = value.split(/\r\n|\r|\n/).filter((r) => r.trim());
+  if (!rows.length) return [];
+  const { x: x0, y: y0, w, h } = rasterBox(rect, transform);
   if (w <= 0 || h <= 0) return [];
   const rowH = h / rows.length;
   const out: RawWord[] = [];

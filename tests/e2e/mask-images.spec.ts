@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import { test, expect } from './fixtures';
-import { fixture, maskFile, measure, shrink } from './helpers';
+import { fixture, maskFile, measure, shrink, randomName } from './helpers';
 
 const IMAGES = ['aadhaar-front', 'aadhaar-back', 'pan', 'passport', 'ssn-form'];
 
@@ -13,7 +13,7 @@ for (const name of IMAGES) {
 
     // same format, new name
     const ext = fx.file.split('.').pop()!;
-    expect(out.filename).toBe(`${fx.file.replace(/\.[^.]+$/, '')}-masked.${ext}`);
+    expect(out.filename).toMatch(randomName(ext));
     const magic = out.bytes.subarray(0, 12).toString('latin1');
     if (fx.mime === 'image/png') expect(out.bytes.subarray(1, 4).toString()).toBe('PNG');
     if (fx.mime === 'image/jpeg') expect(out.bytes[0]).toBe(0xff);

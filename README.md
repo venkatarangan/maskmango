@@ -8,7 +8,7 @@ A free, open-source tool that hides personal details in photos and PDFs, right i
 
 - **IDs and documents.** Aadhaar, PAN, passport (with its machine-readable lines), voter ID, driving licence, US SSN, bank and card numbers, phones, emails, dates of birth, names and addresses, plus QR codes and barcodes.
 - **Photos.** Every visible face, vehicle number plates and phone numbers on signs.
-- **PDFs and images in, same format out.** JPEG, PNG, WebP and PDF (digital or scanned, up to 10 MB and 50 pages). The mask is drawn into the pixels, and the output carries no text layer and no metadata.
+- **PDFs and images in, same format out.** JPEG, PNG, WebP and PDF (digital or scanned, up to 10 MB and 50 pages). The mask is drawn into the pixels, and the output carries no text layer and no metadata. It downloads under a random file name unless you turn that off.
 - **Review.** Show what is under any mask, draw your own, switch whole categories off, undo. **Double-check** then reads the finished file again and reports anything still visible.
 - **Private and offline.** No upload, sign-up, ads, cookies or tracking. Works offline after the first visit and installs as an app on phones.
 

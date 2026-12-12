@@ -15,6 +15,7 @@ import { maskedFileName } from './export/filename';
 import { CancelledError } from './load/errors';
 import { groupIntoLines, wordsFromOcr, type RawWord } from './load/geometry';
 import { combineReadings, type Reading } from './load/passes';
+import { erasureBox, inkRegions } from './load/uncovered';
 import { detectReadings } from './detect/readings';
 import type { DocType } from './detect/templates';
 import { hasLargeImage, ocrImageRegions, resolveDpi } from './load/dpi';
@@ -243,9 +244,60 @@ async function readRegions(
   if (k < 1.2) return read(canvas, regions);
   const { canvas: hi } = await pdf.renderPage(page, hiScale);
   try {
-    const at = (b: BBox, f: number): BBox => ({ x: b.x * f, y: b.y * f, w: b.w * f, h: b.h * f });
-    const readings = await read(hi, regions.map((r) => at(r, k)));
-    return readings.map((ws) => ws.map((w) => ({ ...w, bbox: at(w.bbox, 1 / k), ...(w.pageBox ? { pageBox: at(w.pageBox, 1 / k) } : {}) })));
+    return scaleReadings(await read(hi, regions.map((r) => scaleBox(r, k))), 1 / k);
+  } finally {
+    releaseCanvas(hi);
+  }
+}
+
+const scaleBox = (b: BBox, f: number): BBox => ({ x: b.x * f, y: b.y * f, w: b.w * f, h: b.h * f });
+
+const scaleReadings = (readings: RawWord[][], f: number): RawWord[][] =>
+  readings.map((ws) => ws.map((w) => ({ ...w, bbox: scaleBox(w.bbox, f), ...(w.pageBox ? { pageBox: scaleBox(w.pageBox, f) } : {}) })));
+
+function erase(canvas: AnyCanvas, boxes: BBox[]): void {
+  const ctx = context2d(canvas);
+  ctx.fillStyle = '#ffffff';
+  for (const b of boxes) ctx.fillRect(b.x, b.y, b.w, b.h);
+}
+
+/** Areas of the page that still hold ink once everything already readable is erased from a copy of it. */
+function findLeftover(canvas: AnyCanvas, erased: BBox[]): BBox[] {
+  const copy = createCanvas(canvas.width, canvas.height);
+  try {
+    const ctx = context2d(copy, { willReadFrequently: true });
+    ctx.drawImage(canvas, 0, 0);
+    erase(copy, erased);
+    return inkRegions(ctx.getImageData(0, 0, copy.width, copy.height));
+  } finally {
+    releaseCanvas(copy);
+  }
+}
+
+/**
+ * OCR of typed annotations and of the leftover ink, from a sharper render (shapes and annotations can be drawn at any
+ * size). Annotations are read first, as they may lie over ordinary text; then that text is erased and the rest read.
+ */
+async function readUncovered(
+  page: import('pdfjs-dist').PDFPageProxy,
+  scale: number,
+  info: { widthPt: number; heightPt: number },
+  found: { annotations: BBox[]; leftover: BBox[]; erased: BBox[] },
+  read: (raster: AnyCanvas, rects: BBox[]) => Promise<RawWord[][]>,
+): Promise<RawWord[][]> {
+  const pdf = await import('./load/pdf');
+  const up = scale * config.ocr.pdfLeftover.upscale;
+  const hiScale = Math.max(scale, Math.min(up, pdf.safeScale(info.widthPt, info.heightPt, up * 72)));
+  const k = hiScale / scale;
+  const { canvas: hi } = await pdf.renderPage(page, hiScale);
+  try {
+    const out: RawWord[][] = [];
+    if (found.annotations.length) out.push(...(await read(hi, found.annotations.map((b) => scaleBox(b, k)))));
+    if (found.leftover.length) {
+      erase(hi, [...found.erased, ...found.annotations].map((b) => scaleBox(b, k)));
+      out.push(...(await read(hi, found.leftover.map((b) => scaleBox(b, k)))));
+    }
+    return scaleReadings(out, 1 / k);
   } finally {
     releaseCanvas(hi);
   }
@@ -329,19 +381,33 @@ async function processPdf(file: File, opts: ProcessOptions): Promise<ProcessResu
         const wholePage = info.textChars < config.ocr.pdfMinTextChars || scanned;
         const regions = wholePage ? [] : ocrImageRegions(info.images, transform, canvas);
         const ocrProgress = (fraction: number) => onProgress?.({ stage: 'reading', page: i, pages: n, fraction });
+        // What the page shows that neither the text layer nor a placed picture accounts for.
+        const annotations = wholePage ? [] : await pdf.annotationBoxes(page, transform);
+        const erased = [...layerWords.map((w) => erasureBox(w.bbox)), ...regions];
+        const leftover = wholePage || regions.length > config.ocr.pdfMaxImageRegions ? [] : findLeftover(canvas, [...erased, ...annotations]);
         let words: Word[];
         let readings: Reading[] | undefined;
-        if (wholePage || regions.length) {
+        if (wholePage || regions.length || annotations.length || leftover.length) {
           usedOcr = true;
           const { recognizeReadings, recognizeRegions, setOcrLanguages } = await import('./ocr');
           await setOcrLanguages(settings.languages ?? []);
           // Scans and placed pictures are read like photos: several readings (enlarged, sharpened, sideways print), each
           // searched on its own. Long documents get the plain reading only, to keep the time reasonable.
           const enhance = n <= config.ocr.pdfEnhanceMaxPages;
-          const ocr =
-            wholePage || regions.length > config.ocr.pdfMaxImageRegions
-              ? await recognizeReadings(canvas, { enhance, progress: ocrProgress })
-              : await readRegions(page, canvas, regions, scale, info, (raster, rects) => recognizeRegions(raster, rects, { enhance, progress: ocrProgress }));
+          let ocr: RawWord[][];
+          if (wholePage || regions.length > config.ocr.pdfMaxImageRegions) ocr = await recognizeReadings(canvas, { enhance, progress: ocrProgress });
+          else {
+            ocr = regions.length ? await readRegions(page, canvas, regions, scale, info, (raster, rects) => recognizeRegions(raster, rects, { enhance, progress: ocrProgress })) : [];
+            if (annotations.length || leftover.length) {
+              ocr.push(
+                ...(await readUncovered(page, scale, info, { annotations, leftover, erased }, async (raster, rects) =>
+                  rects.length > config.ocr.pdfMaxImageRegions
+                    ? recognizeReadings(raster, { enhance: false, progress: ocrProgress })
+                    : recognizeRegions(raster, rects, { enhance: false, progress: ocrProgress }),
+                )),
+              );
+            }
+          }
           // The text layer (when there is one) is the first reading: OCR words that repeat it map onto its words.
           const layer = groupIntoLines(layerWords);
           const combined = combineReadings([...(layer.length ? [layer] : []), ...ocr.map((r) => wordsFromOcr(r))]);

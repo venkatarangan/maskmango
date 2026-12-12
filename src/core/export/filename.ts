@@ -15,3 +15,12 @@ export function maskedFileName(original: string, mime?: string): string {
   if (mime) ext = mime === 'image/jpeg' && own === 'jpeg' ? 'jpeg' : (EXT_BY_MIME[mime] ?? own);
   return `${stem}${config.output.suffix}.${ext || 'bin'}`;
 }
+
+const ALPHABET = 'abcdefghijklmnopqrstuvwxyz0123456789';
+
+/** "masked-4kq9z2ma.pdf": nothing of the original name, with the extension `maskedName` has. */
+export function randomFileName(maskedName: string): string {
+  const ext = maskedName.slice(maskedName.lastIndexOf('.') + 1);
+  const id = Array.from(crypto.getRandomValues(new Uint8Array(8)), (n) => ALPHABET[n % ALPHABET.length]).join('');
+  return `masked-${id}.${ext}`;
+}

@@ -12,6 +12,8 @@ export interface Settings {
   paddingRatio: number;
   dpiMode: DpiMode;
   autoVerify: boolean;
+  /** Download and share under a random file name instead of the original one. */
+  randomName: boolean;
   /** Extra document languages besides English (Hindi 'hin', Tamil 'tam'...). */
   languages: string[];
 }
@@ -31,6 +33,7 @@ export function defaultSettings(): Settings {
     paddingRatio: config.redaction.paddingRatio,
     dpiMode: config.output.pdf.dpiMode,
     autoVerify: config.verify.auto,
+    randomName: config.output.randomName,
     languages: [],
   };
 }
@@ -53,6 +56,7 @@ export function sanitizeOverrides(raw: unknown): Overrides {
   if (typeof r.paddingRatio === 'number' && r.paddingRatio >= 0 && r.paddingRatio <= 0.5) out.paddingRatio = r.paddingRatio;
   if (DPI.includes(r.dpiMode as DpiMode)) out.dpiMode = r.dpiMode as DpiMode;
   if (typeof r.autoVerify === 'boolean') out.autoVerify = r.autoVerify;
+  if (typeof r.randomName === 'boolean') out.randomName = r.randomName;
   if (Array.isArray(r.languages)) out.languages = sanitizeLanguages(r.languages);
   return out;
 }
@@ -65,7 +69,7 @@ export function applyOverrides(base: Settings, overrides: Overrides): Settings {
 export function diffFromDefaults(settings: Settings): Overrides {
   const base = defaultSettings();
   const out: Record<string, unknown> = {};
-  for (const key of ['fill', 'noise', 'paddingRatio', 'dpiMode', 'autoVerify'] as const) {
+  for (const key of ['fill', 'noise', 'paddingRatio', 'dpiMode', 'autoVerify', 'randomName'] as const) {
     if (settings[key] !== base[key]) out[key] = settings[key];
   }
   if (settings.languages.join() !== base.languages.join()) out.languages = [...settings.languages];

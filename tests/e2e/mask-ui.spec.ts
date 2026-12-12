@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import { test, expect } from './fixtures';
-import { canvasDark, downloadOutput, fixture, maskFile, measure, shrink, waitForDraw, type Box } from './helpers';
+import { canvasDark, downloadOutput, fixture, maskFile, measure, shrink, waitForDraw, type Box, randomName } from './helpers';
 import { HEAVY, scaled } from './timing';
 
 test('shows progress while working, then the masked preview, summary and Download', async ({ page }) => {
@@ -13,7 +13,7 @@ test('shows progress while working, then the masked preview, summary and Downloa
   for (const chip of ['Name 1', 'SSN 1', 'Date of birth 1', 'Phone 1', 'Email 1', 'Address 1']) await expect(page.locator('.chips')).toContainText(chip);
   await expect(page.getByRole('img', { name: 'Masked page 1' })).toBeVisible();
   await expect(page.getByRole('button', { name: /^Download/ })).toBeVisible();
-  expect((await downloadOutput(page)).filename).toBe('ssn-form-masked.webp');
+  expect((await downloadOutput(page)).filename).toMatch(randomName('webp'));
   await expect(page.getByRole('button', { name: 'Start over' })).toBeVisible();
 });
 
@@ -80,7 +80,7 @@ test('paste: an image from the clipboard is masked', async ({ page }) => {
     window.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
   }, fs.readFileSync(fixture('aadhaar-back').path).toString('base64'));
   await expect(page.getByRole('button', { name: /^Download/ })).toBeVisible({ timeout: HEAVY });
-  expect((await downloadOutput(page)).filename).toBe('image-masked.png');
+  expect((await downloadOutput(page)).filename).toMatch(randomName('png'));
   await expect(page.getByTestId('summary')).toContainText('Aadhaar 1');
   void fx;
 });
@@ -138,7 +138,7 @@ test('a small photo (600 x 140) is enlarged for reading and still masked', async
     return btoa(s);
   });
   const out = await maskFile(page, { name: 'tiny.jpeg', mimeType: 'image/jpeg', buffer: Buffer.from(made, 'base64') });
-  expect(out.filename).toBe('tiny-masked.jpeg');
+  expect(out.filename).toMatch(randomName('jpeg'));
   expect(out.summary).toContain('Email 1');
 });
 
@@ -206,7 +206,7 @@ test('Web Share Target: a shared file is masked, and nothing is left in the cach
 
   await page.goto('/?share=1');
   await expect(page.getByRole('button', { name: /^Download/ })).toBeVisible({ timeout: HEAVY });
-  expect((await downloadOutput(page)).filename).toBe('shared-card-masked.png');
+  expect((await downloadOutput(page)).filename).toMatch(randomName('png'));
   expect(new URL(page.url()).search).toBe('');
   expect(await page.evaluate(async () => (await (await caches.open('maskmango-share-v1')).keys()).length)).toBe(0);
 });
