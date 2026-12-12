@@ -67,7 +67,7 @@ export function planToggle(words: Word[], rects: ItemRect[], picked: ReadonlySet
  * Every place the text is found, line by line: capitals, spaces and punctuation do not matter ("9876543210" finds
  * "98765 43210"). A match takes the whole words it touches. Under two letters or digits, nothing is searched.
  */
-export function findMatches(words: Word[], query: string): Word[][] {
+export function findMatches(words: Word[], query: string, whole = false): Word[][] {
   const q = letters(query);
   if (q.length < 2) return [];
   const out: Word[][] = [];
@@ -79,9 +79,62 @@ export function findMatches(words: Word[], query: string): Word[][] {
       text += t;
       for (let k = 0; k < t.length; k++) owner.push(i);
     });
-    for (let at = text.indexOf(q); at >= 0; at = text.indexOf(q, at + q.length)) out.push(line.slice(owner[at], owner[at + q.length - 1] + 1));
+    // `whole`: the match must start where a word starts and end where one ends ("an" is not found in "Anand")
+    let last = '';
+    const fits = (at: number) => !whole || (owner[at - 1] !== owner[at] && owner[at + q.length] !== owner[at + q.length - 1]);
+    for (let at = text.indexOf(q); at >= 0; ) {
+      const ok = fits(at);
+      const key = `${owner[at]}-${owner[at + q.length - 1]}`;
+      // the same words once only, however often the text occurs in them ("an" in "Anand")
+      if (ok && key !== last) {
+        out.push(line.slice(owner[at], owner[at + q.length - 1] + 1));
+        last = key;
+      }
+      at = text.indexOf(q, at + (ok ? q.length : 1));
+    }
   }
   return out;
+}
+
+/** Letters and digits in a piece of text: what a search goes by. */
+export const letterCount = (text: string): number => letters(text).length;
+
+/**
+ * Words pressed one after another make one value (a name, a number in groups): the earlier run with this word added
+ * when they touch on the line, otherwise the word alone.
+ */
+export function joinRun(line: Word[], run: Word[], word: Word): Word[] {
+  const at = (w: Word) => line.findIndex((l) => l.id === w.id);
+  const held = run.map(at);
+  const i = at(word);
+  if (!held.length || held.includes(-1) || i < 0) return [word];
+  const first = Math.min(...held);
+  const last = Math.max(...held);
+  return i === first - 1 || i === last + 1 ? line.slice(Math.min(first, i), Math.max(last, i) + 1) : [word];
+}
+
+/** The word under a point of the page (with `slop` of extra reach), and its line. The smallest wins. */
+export function wordAt(words: Word[], x: number, y: number, slop = 0): { word: Word; line: Word[] } | null {
+  let best: { word: Word; line: Word[] } | null = null;
+  for (const line of textLines(words)) {
+    for (const word of line) {
+      const b = word.bbox;
+      if (x < b.x - slop || x > b.x + b.w + slop || y < b.y - slop || y > b.y + b.h + slop) continue;
+      if (!best || b.w * b.h < best.word.bbox.w * best.word.bbox.h) best = { word, line };
+    }
+  }
+  return best;
+}
+
+/** Everything from one word to another in reading order (both included), line by line; empty if either is missing. */
+export function rangeLines(words: Word[], from: Word, to: Word): Word[][] {
+  const lines = textLines(words);
+  const flat = lines.flat();
+  const a = flat.findIndex((w) => w.id === from.id);
+  const b = flat.findIndex((w) => w.id === to.id);
+  if (a < 0 || b < 0) return [];
+  const inside = new Set(flat.slice(Math.min(a, b), Math.max(a, b) + 1).map((w) => w.id));
+  return lines.map((l) => l.filter((w) => inside.has(w.id))).filter((l) => l.length);
 }
 
 /** RGBA pixels with no contrast to speak of: a word of the stored text that cannot be seen there. */

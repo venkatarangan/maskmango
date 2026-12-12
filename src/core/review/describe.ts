@@ -3,7 +3,7 @@ import type { Change, ChangeKind, LastChange, ReviewItem } from './model';
 
 export type Labeller = (item: ReviewItem) => string;
 
-const VERB: Record<ChangeKind, string> = { masked: 'masked', shown: 'showed', added: 'added', deleted: 'deleted', labelled: 'labelled' };
+const VERB: Record<ChangeKind, string> = { masked: 'masked', shown: 'showed', added: 'added', deleted: 'deleted', labelled: 'labelled', trimmed: 'changed' };
 
 const pagesOf = (changes: Change[]) => [...new Set(changes.map((c) => c.page))].sort((a, b) => a - b);
 
@@ -33,6 +33,7 @@ export function announceChange(last: LastChange, label: Labeller): string {
     if (c.kind === 'masked') return `${name} is now masked${page}`;
     if (c.kind === 'shown') return `${name} is now shown, not masked${page}`;
     if (c.kind === 'added') return `${name} added${page}`;
+    if (c.kind === 'trimmed') return `${name}: last digits ${c.item.keepLast ? 'shown' : 'masked'}${page}`;
     if (c.kind === 'labelled') return `${name}: label ${c.item.label ? 'changed' : 'removed'}${page}`;
     return `${name} deleted${page}`;
   }

@@ -9,8 +9,9 @@ A free, open-source tool that hides personal details in photos and PDFs, right i
 - **IDs and documents.** Aadhaar, PAN, passport (with its machine-readable lines), voter ID, driving licence, US SSN, bank and card numbers, phones, emails, dates of birth, names and addresses, plus QR codes and barcodes.
 - **Photos.** Faces, vehicle number plates and phone numbers on signs.
 - **PDFs and images in, same format out.** JPEG, PNG, WebP and PDF (digital or scanned, up to 10 MB and 50 pages). The mask is drawn into the pixels, and the output carries no text layer and none of the original's metadata. PDF pages are read from their text layer and also from scans and pictures, filled-in forms, typed notes, stamps and text drawn as shapes. It downloads under a random file name unless you turn that off.
-- **Review.** Show what is under any mask, draw your own, switch whole categories off, undo. **Double-check** then reads the finished file again and reports what it can still find.
-- **Page text.** For finer control, see the text read from each page, mask any word or line, find a word on every page, and spot stored text that cannot be seen.
+- **Review.** Show what is under any mask, tap a word or draw a box to mask more (and copy the box to every page), switch whole categories off, undo. **Double-check** then reads the finished file again and reports what it can still find.
+- **Page text.** For finer control, see the text read from each page. Mask a word, a line or everything between two words, then the same on all pages; search every page and tick the matches you want; spot stored text that cannot be seen.
+- **Keep the last 4.** An Aadhaar, SSN, card, account or phone number can stay recognisable with only its last four digits readable.
 - **Labels.** Write `[NAME]`, `[PHONE]` or your own label on the masks, so a person or an AI reading the file knows what was there.
 - **Private and offline.** No upload, sign-up, ads, cookies or tracking. Works offline after the first visit (the optional models are kept once they have been used) and installs as an app on phones.
 

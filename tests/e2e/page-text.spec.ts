@@ -13,6 +13,7 @@ async function statement(): Promise<Buffer> {
     const p = doc.addPage([595, 842]);
     p.drawText('Specimen statement for testing only. All values here are invented.', { x: 40, y: 780, size: 12, font });
     p.drawText('Codeword Bluebird is mentioned here.', { x: 40, y: 700, size: 14, font });
+    if (n === 1) p.drawText('Bluebirds fly south.', { x: 40, y: 620, size: 14, font });
     if (n === 0) {
       p.drawText('Phone: +91 98765 43210', { x: 40, y: 660, size: 14, font });
       p.drawText('Whiteword', { x: 40, y: 500, size: 14, font, color: rgb(1, 1, 1) });
@@ -66,10 +67,37 @@ test('the panel lists the page text, marks what cannot be seen, and masks by wor
   }
 });
 
+test('pressing a word offers the same word on all pages @phone', async ({ page }) => {
+  const panel = await open(page);
+  const bluebird = panel.getByRole('button', { name: 'Bluebird', exact: true });
+  const bar = panel.getByTestId('pick-bar');
+  await expect(bar).toHaveCount(0);
+  await bluebird.click();
+  await expect(bar).toContainText('“Bluebird”: 1 more place not masked, on page 2.');
+  const all = bar.getByRole('button', { name: 'Mask on all pages' });
+  await expect(all).toBeInViewport();
+  const clear = await page.evaluate(() => document.querySelector('.pick-bar')!.getBoundingClientRect().bottom <= document.querySelector('.result.review .actions')!.getBoundingClientRect().top);
+  expect(clear, 'not under the action buttons').toBe(true);
+  await all.click();
+  await expect(bar).toContainText('Masked 1 more.');
+  await page.getByRole('button', { name: 'Next page' }).click();
+  await expect(bar).toHaveCount(0);
+  await expect(bluebird).toHaveAttribute('aria-pressed', 'true');
+  await expect(panel.getByRole('button', { name: 'Bluebirds', exact: true })).toHaveAttribute('aria-pressed', 'false');
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(bluebird).toHaveAttribute('aria-pressed', 'false');
+
+  // showing a word again offers nothing
+  await bluebird.click();
+  await expect(bar).toBeVisible();
+  await bluebird.click();
+  await expect(bar).toHaveCount(0);
+});
+
 test('labels are written on the masks, and Double-check does not mistake them for text showing through', async ({ page }) => {
   const panel = await open(page);
   const plain = await downloadOutput(page);
-  await panel.getByRole('button', { name: 'Labels', exact: true }).click();
+  await panel.getByRole('button', { name: 'Masks', exact: true }).click();
   await panel.getByRole('button', { name: 'Label all masks' }).click();
   await expect(panel.getByRole('textbox', { name: 'Phone 1' })).toHaveValue('[PHONE]');
   const labelled = await downloadOutput(page);

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Offer from './Offer.svelte';
   import { onDestroy, untrack } from 'svelte';
   import { config } from '../config';
   import type { ProcessResult } from '../core/pipeline';
@@ -44,6 +45,11 @@
     if (!session.edit) session.resumePrebuild();
   });
   const label = (key: string) => chipLabel(key, config.categories.find((c) => c.id === key)?.label ?? key);
+
+  const offer = $derived.by(() => {
+    void session.version;
+    return session.offer;
+  });
 
   // The Edit button turns into Commit while editing: pressing it again ends Edit mode (the edits are already applied).
   function toggleEdit() {
@@ -131,7 +137,7 @@
 
   {#if session.editing}
     <p class="hint edit-hint" role="status">
-      Edit mode: tap a mask to show it (dashed outline) and again to mask it. Drag on the page to draw a new mask, even from on top of another one. Two fingers scroll and zoom the page. From the keyboard, press N for a new box, move it with the arrow keys, resize it with Shift and the arrows, Enter to keep it, Escape to cancel. Press Commit (or E) when you are done.
+      Edit mode: tap a mask to show it (dashed outline), tap again to mask it, or tap a word to mask it. Drag to draw a mask, even on another. Two fingers scroll and zoom. Keys: N for a new box, arrows move it, Shift resizes, Enter keeps, Escape cancels. Press Commit (or E) when done.
     </p>
   {/if}
 
@@ -146,7 +152,11 @@
   {#if result.sceneKind}<p class="hint" data-testid="photo-mode">Photo mode: faces, number plates and small text on signs were searched for as well. Check the preview, since far-away or blurred ones can be missed.</p>{/if}
   {#each result.notes as note (note)}<p class="hint">{note}</p>{/each}
 
+  <p class="visually-hidden" role="status">{offer?.message ?? ''}</p>
+
   <div class="actions" data-testid="actions" data-prepared={session.prepared}>
+    <!-- the panel shows the offer under the line it is about; here when there is no such line on screen -->
+    {#if offer && (!session.textOpen || offer.line === null)}<Offer {session} />{/if}
     <label class="switch name-choice" title="The original file name may hold personal details">
       <input type="checkbox" bind:checked={session.useRandomName} />
       <span>Random file name</span>

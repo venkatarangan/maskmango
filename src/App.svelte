@@ -53,7 +53,7 @@
       <Icon name="lock" />
       <span>Your files never leave your device: no upload, no sign-up, no ads, no tracking.</span>
     </p>
-    <p class="hint">Check the result, pick anything else to hide from the page’s text, label the masks if you like, then download a copy under a random file name.</p>
+    <p class="hint">Check the result, tap a word or search to hide more, label the masks or keep a number’s last 4 digits, then download a copy under a random file name.</p>
     <div class="home-note">
       <p class="why">
         <q>I wanted a simple way to hide those details before sharing the file.</q>

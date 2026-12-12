@@ -1,15 +1,18 @@
 # Changelog
 
-## 0.6.0: public release (December 2026)
+## 0.7.0: public release (December 2026)
 
 MaskMango hides personal details in photos and PDFs, entirely in your browser.
 
 - Photos (JPEG, PNG, WebP) and PDFs, up to 10 MB and 50 pages, returned in the same format. Masks are drawn into the pixels; the output has no text layer and none of the original's metadata.
 - Finds Indian and US identity numbers, bank and card numbers, phones, emails, dates of birth, names, addresses, QR codes, barcodes, faces and number plates. Eleven Indian languages can be added.
 - Reads PDF pages from their text layer and also from scans and pictures, filled-in forms, typed text boxes, stamps and text drawn as shapes.
-- Review: show or draw masks, switch categories, undo. Page text: mask any word or line, find a word on every page, see stored text that cannot be seen. Labels on masks. Double-check reads the finished file again.
+- Review: show masks, switch categories, undo; tap a word to mask it, or draw a box and copy it to every page. Double-check reads the finished file again.
+- Page text: mask a word, a line or a longer stretch, then the same on all pages; search every page and tick the matches to mask; see stored text that cannot be seen. Labels on masks, and the last 4 digits of a number can stay readable.
 - Downloads under a random file name, with a switch to keep the original name.
 - No upload, sign-up, ads or tracking; works offline after the first visit.
+
+Fixed since 0.6.0: a face photo masked to its frame could keep the photo's last row and column of pixels.
 
 ## Development history before the public release
 

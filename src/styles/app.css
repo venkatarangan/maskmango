@@ -744,6 +744,7 @@ button.link {
 }
 .text-panel .lines li {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   align-items: flex-start;
   padding: 6px 0;
@@ -796,4 +797,97 @@ button.link {
 /* the one-line "what happens next" note on the home page */
 .home > .hint {
   max-width: 560px;
+  margin-inline: auto;
+  text-align: center;
+}
+
+/* "Mask on all pages": under the pressed line in the panel, else with the action buttons */
+.pick-bar {
+  display: flex;
+  flex: 1 1 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  text-align: left;
+  padding: 8px 10px;
+  border: 1px solid var(--mango);
+  border-radius: 8px;
+  background: var(--mango-tint);
+  color: var(--mango-ink);
+  font-size: 14px;
+}
+.pick-bar span {
+  flex: 1 1 200px;
+  overflow-wrap: anywhere;
+}
+.pick-bar .pick-close {
+  min-width: 36px;
+  min-height: 36px;
+  margin-left: auto;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-size: 20px;
+  cursor: pointer;
+}
+
+/* the words stay beside their "Mask line" button; only the offer below takes a row of its own */
+.text-panel .lines li > .words {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.result.review .actions .pick-bar .btn {
+  flex: 0 1 auto;
+}
+.text-panel .choose,
+.text-panel .keep {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  min-height: 32px;
+  font-size: 14px;
+}
+.text-panel .matches {
+  max-height: 40vh;
+  overflow: auto;
+  margin: 0 0 8px;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--outline);
+  border-radius: 8px;
+}
+.text-panel .matches li {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--outline);
+  font-size: 14px;
+}
+.text-panel .matches label {
+  display: flex;
+  flex: 1;
+  gap: 8px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.text-panel .matches mark {
+  background: var(--mango-tint);
+  color: var(--mango-ink);
+  font-weight: 600;
+}
+/* the page is not on screen beside the list on a narrow screen: nothing to show */
+@media (max-width: 999px) {
+  .text-panel .matches .go {
+    display: none;
+  }
+}
+/* with the action buttons the offer stays small: the page above it is being tapped */
+.result.review .actions .pick-bar {
+  padding: 4px 8px;
+}
+.result.review .actions .pick-bar .btn {
+  min-height: 36px;
+  padding-inline: 14px;
 }

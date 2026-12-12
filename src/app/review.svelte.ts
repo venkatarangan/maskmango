@@ -8,7 +8,8 @@ import type { ReviewDocument } from '../core/review/document';
 import { announceChange, pageToShow } from '../core/review/describe';
 import { moveBox, resizeBox } from '../core/review/hit';
 import { isManual, isPicked, type LastChange, type ReviewItem } from '../core/review/model';
-import { findMatches, isBlank, isMasked, planToggle } from '../core/review/text';
+import { findMatches, isBlank, isMasked, joinRun, letterCount, planToggle, rangeLines, textLines, wordAt } from '../core/review/text';
+import { keepCutFor } from '../core/review/rects';
 import { defaultLabel } from '../core/redact/labels';
 import { createCanvas, context2d, releaseCanvas } from '../core/canvas';
 import { unionBox } from '../core/detect/text';
@@ -25,6 +26,32 @@ export type VerifyState =
   | { status: 'running'; stage: VerifyStage; page: number; pages: number; background: boolean }
   | { status: 'done'; report: VerifyReport; thumbs: Record<number, string>; maskedAdded: number; maskedAddedVersion: number }
   | { status: 'error'; message: string };
+
+/** What was just done by pressing or drawing, and what more can be done with it. */
+type Pick =
+  | { kind: 'words'; page: number; words: Word[]; anchor: Word; done: number; ranging: boolean }
+  | { kind: 'range'; page: number; anchor: Word; count: number }
+  | { kind: 'box'; page: number; id: number; done: number };
+
+export interface Offer {
+  message: string;
+  /** The word under whose line the panel shows the offer; null for a drawn box. */
+  line: number | null;
+  /** Label of the button that applies the same elsewhere, when there is something to apply. */
+  button: string | null;
+  /** "Mask up to another word" can be offered. */
+  canRange: boolean;
+}
+
+/** One place a search found that is not masked yet. */
+export interface Match {
+  key: string;
+  page: number;
+  box: BBox;
+  before: string;
+  hit: string;
+  after: string;
+}
 
 export class ReviewSession {
   readonly doc: ReviewDocument;
@@ -50,6 +77,8 @@ export class ReviewSession {
   announcement = $state('');
   /** Boxes Undo or Redo just changed, shown briefly so the eye finds them. */
   highlight = $state<{ page: number; rects: IntRect[] } | null>(null);
+  /** The last thing pressed or drawn, for the offer to do the same elsewhere. */
+  pick = $state.raw<Pick | null>(null);
   /** A box being placed with the keyboard (page pixels), before Enter. */
   keyDraft = $state<{ page: number; x: number; y: number; w: number; h: number } | null>(null);
 
@@ -129,7 +158,10 @@ export class ReviewSession {
   }
   goto(page: number): void {
     const next = Math.min(this.pageCount - 1, Math.max(0, page));
-    if (next !== this.page) this.keyDraft = null;
+    if (next !== this.page) {
+      this.keyDraft = null;
+      this.pick = null;
+    }
     this.page = next;
   }
 
@@ -156,25 +188,186 @@ export class ReviewSession {
     this.doc.model.applyPlan(this.page, planToggle(words, this.doc.rects(this.page), picked));
   }
 
-  /** Where the text is found on all pages, and how many of those places are not masked yet. */
-  search(query: string): { total: number; pages: number; open: { page: number; boxes: BBox[] }[] } {
+  /**
+   * A word or a line was pressed, in the panel or on the page. It is masked or shown; after masking, the offer
+   * follows. With `shift` (or after "Mask up to another word") everything from the last pressed word is masked.
+   */
+  press(words: Word[], line: Word[], shift = false): void {
+    const pick = this.pick && this.pick.page === this.page ? this.pick : null;
+    if (words.length === 1 && pick && pick.kind !== 'box' && (shift || (pick.kind === 'words' && pick.ranging))) {
+      this.maskRange(pick.anchor, words[0]);
+      return;
+    }
+    const rects = this.doc.rects(this.page);
+    const masking = !words.every((w) => isMasked(w, rects));
+    const run = words.length === 1 && pick?.kind === 'words' && !pick.done ? joinRun(line, pick.words, words[0]) : words;
+    this.toggleWords(words);
+    this.pick = masking ? { kind: 'words', page: this.page, words: run, anchor: words[words.length - 1], done: 0, ranging: false } : null;
+  }
+
+  private maskRange(from: Word, to: Word): void {
+    const rects = this.doc.rects(this.page);
+    const boxes: BBox[] = [];
+    let count = 0;
+    for (const line of rangeLines(this.doc.pages[this.page].words, from, to)) {
+      // one box for each unbroken stretch of words not masked already
+      let run: Word[] = [];
+      const close = () => {
+        if (run.length) boxes.push(unionBox(run.map((w) => w.bbox)));
+        run = [];
+      };
+      for (const w of line) {
+        if (isMasked(w, rects)) close();
+        else {
+          run.push(w);
+          count++;
+        }
+      }
+      close();
+    }
+    this.doc.model.addPicked([{ page: this.page, boxes }]);
+    this.pick = { kind: 'range', page: this.page, anchor: to, count };
+  }
+
+  /** A tap on the page (Edit mode) that hit no mask, or a Shift tap: masks the word there, if one was read. */
+  tapWord(x: number, y: number, slop: number, shift: boolean): boolean {
+    const hit = wordAt(this.doc.pages[this.page].words, x, y, slop);
+    if (hit) this.press([hit.word], hit.line, shift);
+    return !!hit;
+  }
+
+  /** Whether a tap should go to the words first, not to the mask under it. */
+  get ranging(): boolean {
+    return this.pick?.kind === 'words' && this.pick.ranging;
+  }
+
+  startRange(): void {
+    if (this.pick?.kind !== 'words') return;
+    this.pick = { ...this.pick, ranging: true };
+    this.announce('Now press the last word to mask up to it.');
+  }
+
+  dismissOffer(): void {
+    this.pick = null;
+  }
+
+  /** A box was drawn: with more than one page, offer it on the others. */
+  drew(id: number): void {
+    if (this.pageCount > 1) this.pick = { kind: 'box', page: this.page, id, done: 0 };
+  }
+
+  get offer(): Offer | null {
+    void this.version;
+    const pick = this.pick;
+    if (!pick || pick.page !== this.page) return null;
+    if (pick.kind === 'box') {
+      const item = this.doc.model.find(pick.page, pick.id);
+      if (!item?.enabled) return null;
+      const left = this.doc.model.pagesWithout(pick.page, pick.id);
+      const message = left ? `This box can also go on the other ${left === 1 ? 'page' : `${left} pages`}, in the same spot.` : pick.done ? `Copied to ${pick.done} more ${pick.done === 1 ? 'page' : 'pages'}. Look through them; Undo removes the copies.` : '';
+      return message ? { message, line: null, button: left ? 'Copy box to all pages' : null, canRange: false } : null;
+    }
+    if (pick.kind === 'range') {
+      return { message: `Masked ${pick.count} ${pick.count === 1 ? 'word' : 'words'}. Undo shows ${pick.count === 1 ? 'it' : 'them'} again.`, line: pick.anchor.id, button: null, canRange: false };
+    }
+    const rects = this.doc.rects(pick.page);
+    // gone once the press is undone or the words are shown again
+    if (!pick.words.every((w) => isMasked(w, rects))) return null;
+    const line = pick.anchor.id;
+    if (pick.ranging) return { message: 'Now press the last word, to mask everything up to it.', line, button: null, canRange: false };
+    const text = pick.words.map((w) => w.text).join(' ');
+    if (letterCount(text) < 2) return { message: 'Masked.', line, button: null, canRange: true };
+    const { total, open } = this.search(text, pick);
+    const count = open.reduce((n, p) => n + p.boxes.length, 0);
+    const quoted = `“${text.length > 40 ? `${text.slice(0, 39)}…` : text}”`;
+    const where = open.length > 4 ? `${open.length} pages` : `page${open.length > 1 ? 's' : ''} ${open.map((p) => p.page + 1).join(', ')}`;
+    const check = letterCount(text) <= config.review.pickCheckLetters || count > config.review.pickCheckMatches;
+    const message = count
+      ? `${quoted}: ${count} more ${count === 1 ? 'place' : 'places'} not masked, on ${where}.${check ? ' Check before masking.' : ''}`
+      : pick.done
+        ? `Masked ${pick.done} more. Undo puts ${pick.done === 1 ? 'it' : 'them'} back.`
+        : total
+          ? `Every other ${quoted} is already masked.`
+          : `${quoted} appears nowhere else.`;
+    return { message, line, button: count ? 'Mask on all pages' : null, canRange: true };
+  }
+
+  /** The offer's button. */
+  applyOffer(): void {
+    const pick = this.pick;
+    if (!pick || pick.page !== this.page) return;
+    if (pick.kind === 'box') {
+      const n = this.doc.model.pagesWithout(pick.page, pick.id);
+      this.pick = { ...pick, done: n };
+      this.doc.model.copyToAll(pick.page, pick.id);
+    } else if (pick.kind === 'words') {
+      const { open } = this.search(pick.words.map((w) => w.text).join(' '), pick);
+      this.pick = { ...pick, done: open.reduce((n, p) => n + p.boxes.length, 0) };
+      this.maskAll(open);
+    }
+  }
+
+  /**
+   * Where the text is found on all pages, and how many of those places are not masked yet. With `pressed` (words the
+   * user just masked) only whole words count, and that place itself is left out.
+   */
+  search(query: string, pressed?: { page: number; words: Word[] }): { total: number; pages: number; open: { page: number; boxes: BBox[] }[]; list: Match[] } {
     let total = 0;
     let pages = 0;
     const open: { page: number; boxes: BBox[] }[] = [];
+    const list: Match[] = [];
     for (let page = 0; page < this.pageCount; page++) {
-      const matches = findMatches(this.doc.pages[page].words, query);
+      const words = this.doc.pages[page].words;
+      const skip = new Set(pressed?.page === page ? pressed.words.map((w) => w.id) : []);
+      const matches = findMatches(words, query, !!pressed).filter((m) => !m.some((w) => skip.has(w.id)));
       if (!matches.length) continue;
       total += matches.length;
       pages++;
       const rects = this.doc.rects(page);
-      const boxes = matches.filter((m) => !m.every((w) => isMasked(w, rects))).map((m) => unionBox(m.map((w) => w.bbox)));
-      if (boxes.length) open.push({ page, boxes });
+      const unmasked = matches.filter((m) => !m.every((w) => isMasked(w, rects)));
+      if (!unmasked.length) continue;
+      const lines = textLines(words);
+      const boxes = unmasked.map((m) => unionBox(m.map((w) => w.bbox)));
+      open.push({ page, boxes });
+      const text = (l: Word[]) => l.map((w) => w.text).join(' ');
+      unmasked.forEach((m, i) => {
+        const line = lines.find((l) => l.some((w) => w.id === m[0].id)) ?? m;
+        const at = line.findIndex((w) => w.id === m[0].id);
+        list.push({ key: `${page}:${m[0].id}-${m[m.length - 1].id}`, page, box: boxes[i], before: text(line.slice(Math.max(0, at - 4), at)), hit: text(m), after: text(line.slice(at + m.length, at + m.length + 4)) });
+      });
     }
-    return { total, pages, open };
+    return { total, pages, open, list };
   }
 
   maskAll(open: { page: number; boxes: BBox[] }[]): void {
     this.doc.model.addPicked(open);
+  }
+
+  /** Goes to a place on a page and marks it for a moment. */
+  showPlace(page: number, box: BBox): void {
+    this.goto(page);
+    this.flash(page, [{ x: Math.floor(box.x), y: Math.floor(box.y), w: Math.ceil(box.w), h: Math.ceil(box.h) }]);
+  }
+
+  private flash(page: number, rects: IntRect[]): void {
+    this.highlight = { page, rects };
+    clearTimeout(this.highlightTimer);
+    this.highlightTimer = setTimeout(() => (this.highlight = null), config.review.highlightMs);
+  }
+
+  /** Whether "keep last 4 visible" makes sense for a mask of this page. */
+  canKeepLast(id: number): boolean {
+    const item = this.doc.model.find(this.page, id);
+    return !!item && keepCutFor(item, this.doc.pages[this.page].words) !== null;
+  }
+
+  setKeepLast(id: number, on: boolean): void {
+    this.doc.model.setKeepLast(this.page, id, on);
+  }
+
+  copyToAll(id: number): void {
+    this.pick = { kind: 'box', page: this.page, id, done: this.doc.model.pagesWithout(this.page, id) };
+    this.doc.model.copyToAll(this.page, id);
   }
 
   setLabel(id: number, text: string): void {
@@ -217,10 +410,7 @@ export class ReviewSession {
     const target = pageToShow(last.changes, this.page);
     if (target === null) return;
     this.goto(target);
-    const rects = last.changes.filter((c) => c.page === target).flatMap((c) => this.doc.itemRects(target, c.item));
-    this.highlight = { page: target, rects };
-    clearTimeout(this.highlightTimer);
-    this.highlightTimer = setTimeout(() => (this.highlight = null), config.review.highlightMs);
+    this.flash(target, last.changes.filter((c) => c.page === target).flatMap((c) => this.doc.itemRects(target, c.item)));
   }
 
   /** Puts a message in the live region. The region is emptied first so the same text is read again. */
@@ -250,7 +440,8 @@ export class ReviewSession {
     const d = this.keyDraft;
     if (!d) return;
     this.keyDraft = null;
-    this.doc.model.addManual(d.page, { x: d.x, y: d.y, w: d.w, h: d.h });
+    const added = this.doc.model.addManual(d.page, { x: d.x, y: d.y, w: d.w, h: d.h });
+    if (added) this.drew(added.id);
   }
   cancelKeyDraft(): void {
     if (!this.keyDraft) return;

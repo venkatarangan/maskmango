@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { findMatches, isBlank, planToggle, textLines } from '../../../src/core/review/text';
+import { findMatches, isBlank, planToggle, textLines, joinRun } from '../../../src/core/review/text';
 import { ReviewModel } from '../../../src/core/review/model';
 import { defaultLabel, isOwnLabel } from '../../../src/core/redact/labels';
 import type { ItemRect } from '../../../src/core/review/rects';
@@ -80,5 +80,25 @@ describe('isBlank', () => {
     const d = new Uint8ClampedArray(40).fill(255);
     d.set([0, 0, 0, 255]);
     expect(isBlank(d)).toBe(false);
+  });
+});
+
+describe('pressed words, on all pages', () => {
+  const line = ['an', 'Anand', 'Kumar', '98765', '43210'].map((text, i) => ({ id: i + 1, line: 0, text, bbox: { x: i * 60, y: 0, w: 50, h: 10 } }));
+  const texts = (m: { text: string }[][]) => m.map((w) => w.map((x) => x.text).join(' '));
+
+  it('whole-word search does not match inside a longer word', () => {
+    expect(texts(findMatches(line, 'an'))).toEqual(['an', 'Anand']); // once, though it occurs twice in "Anand"
+    expect(texts(findMatches(line, 'an', true))).toEqual(['an']);
+    expect(texts(findMatches(line, 'nand', true))).toEqual([]);
+    expect(texts(findMatches(line, '9876543210', true))).toEqual(['98765 43210']);
+  });
+
+  it('words pressed next to each other make one value', () => {
+    const [an, anand, kumar, first] = line;
+    expect(joinRun(line, [anand], kumar)).toEqual([anand, kumar]);
+    expect(joinRun(line, [kumar], anand)).toEqual([anand, kumar]);
+    expect(joinRun(line, [an], first)).toEqual([first]);
+    expect(joinRun(line, [], kumar)).toEqual([kumar]);
   });
 });

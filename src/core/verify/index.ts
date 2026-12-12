@@ -196,7 +196,10 @@ export async function doubleCheck(doc: ReviewDocument, options: VerifyOptions): 
     const engineReady = (await probeVision()).face === 'ready';
     for (let p = 0; p < pages; p++) {
       const labels = doc.labels(p); // read back from the output, they are ours, not text showing through
-      const combined = combineReadings((ocr[p] ?? []).map((r) => wordsFromOcr(r.filter((w) => !isOwnLabel(w, labels)))));
+      // the last digits of a number that the user chose to keep readable are no leftover either
+      const kept = rects[p].flatMap((r) => (r.enabled && r.shown ? [r.shown] : []));
+      const wanted = (b: { x: number; y: number; w: number; h: number }) => kept.some((k) => b.x + b.w / 2 >= k.x && b.x + b.w / 2 <= k.x + k.w && b.y + b.h / 2 >= k.y && b.y + b.h / 2 <= k.y + k.h);
+      const combined = combineReadings((ocr[p] ?? []).map((r) => wordsFromOcr(r.filter((w) => !isOwnLabel(w, labels) && !wanted(w.bbox)))));
       let words = combined.words;
       const masked: Rect[] = rects[p].filter((r) => r.enabled).map((r) => r.rect);
       const showing: Rect[] = rects[p].filter((r) => !r.enabled).map((r) => r.rect);

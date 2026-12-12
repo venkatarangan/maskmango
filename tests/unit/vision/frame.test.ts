@@ -25,6 +25,16 @@ describe('photo frame search', () => {
     expect(Math.abs(f!.x + f!.w - (frame.x + frame.w - 2))).toBeLessThanOrEqual(3);
     expect(Math.abs(f!.y + f!.h - (frame.y + frame.h - 2))).toBeLessThanOrEqual(3);
   });
+  it('covers the photo up to its last row and column', () => {
+    // a borderless photo on a light page: every one of its pixels must be inside the returned box
+    const data = new Uint8Array(400 * 400).fill(235);
+    for (let y = frame.y; y < frame.y + frame.h; y++) data.fill(40, y * 400 + frame.x, y * 400 + frame.x + frame.w);
+    const f = findFrame({ data, width: 400, height: 400 }, { x: 110, y: 70, w: 100, h: 120 })!;
+    expect(f.x).toBeLessThanOrEqual(frame.x);
+    expect(f.y).toBeLessThanOrEqual(frame.y);
+    expect(f.x + f.w).toBeGreaterThanOrEqual(frame.x + frame.w);
+    expect(f.y + f.h).toBeGreaterThanOrEqual(frame.y + frame.h);
+  });
   it('finds nothing on a plain page', () => {
     expect(findFrame(page(400, 400, null), { x: 110, y: 70, w: 100, h: 120 })).toBeNull();
   });

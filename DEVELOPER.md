@@ -45,10 +45,10 @@ In words, per file (`src/core/pipeline.ts`):
 4. **Text detectors** (`detect/index.ts`), all over the same words: *rules* (regex plus validators such as Verhoeff, Luhn, MRZ check digits, GSTIN, libphonenumber), *labels* (a dictionary of field labels in English and eleven Indian languages; the value next to a label is masked), *templates* (card layouts for Aadhaar front and back, PAN, passport, voter ID, recognised by header words or by structure) and *MRZ* (passport machine-readable lines, whose values are also looked for elsewhere on the page). On a recognised document the rules prefer recall.
 5. **Vision detectors** (`detect/vision`, `detect/scene`), each optional and lazy: QR codes and barcodes (the browser's `BarcodeDetector` if it reads every needed format, otherwise zxing-wasm, with a locator that finds codes by finder patterns and bar texture when decoding fails; only the position is used, content is never decoded), faces (YuNet over an image pyramid with a re-look that discards false alarms), number plates (a D-FINE nano detector), signatures (off by default, ink near a label), and on photos, small text (PP-OCR detector and recogniser) whose words go back through the phone, email, ID-number and plate rules only. One failing detector never stops the others; the result page says what could not be searched.
 6. **Merge** (`detect/merge.ts`). Duplicates and overlaps become one finding per category; two categories claiming the same words are settled by priority and source rank.
-7. **Review** (`core/review`, `app/review.svelte.ts`). The page rasters are kept (`PageKeeper`) and every finding has an on/off switch; the user's own boxes are findings with source `manual`, and words masked from the Page text view (`review/text.ts`, `app/TextPanel.svelte`) have source `picked`. A mask may carry a label. Everything is undoable. The screen shows the original under masks; the output is always rebuilt from the original pixels and the current masks.
+7. **Review** (`core/review`, `app/review.svelte.ts`). The page rasters are kept (`PageKeeper`) and every finding has an on/off switch; everything is undoable. The screen shows the original under masks; the output is always rebuilt from the original pixels and the current masks. The user adds masks in two ways: drawn boxes (source `manual`, which can be copied to the same spot on every page) and words picked from what was read (source `picked`), by tapping them on the page or in the Page text view (`review/text.ts`, `app/TextPanel.svelte`): a word, a line, everything between two words, or search matches. After a press or a drawn box, one offer (`app/Offer.svelte`) applies the same elsewhere; it matches whole words only, while the find box also matches inside words. A mask may carry a label. "Keep last 4" (`review/keep.ts`, number types only, never dates) shortens the rect in `review/rects.ts`, so preview, output and Double-check agree.
 8. **Redact** (`core/redact`). Each box grows by padding (15 percent of line height, at least 3 px), is filled solid and covered with random noise (`crypto.getRandomValues`), so the pixels underneath are destroyed, not hidden. Labels (`redact/labels.ts`) are drawn on top as pixels.
 9. **Export** (`core/export`). Images are re-encoded in their own format (EXIF and GPS gone). A PDF is built from scratch with pdf-lib: one JPEG per page at the page's size, no text layer, annotations, attachments, document info or XMP; the only metadata is `Producer`/`Creator` = MaskMango. The download name is `masked-<random>` unless the visitor keeps the original one. The file is built in the background after each edit, so Download is instant.
-10. **Double-check** (`core/verify`). Opens the actual output file again, reads it with a separate OCR worker tuned for sensitivity (enlarged, black and white), runs all detectors including QR, faces, plates and small text, checks for text showing through a mask and (PDF) for any text layer, annotation, attachment, info or XMP. Our own labels read back from the output are ignored. Findings come with a crop from the output; "Mask these too" adds them as masks. It never blocks Download.
+10. **Double-check** (`core/verify`). Opens the actual output file again, reads it with a separate OCR worker tuned for sensitivity (enlarged, black and white), runs all detectors including QR, faces, plates and small text, checks for text showing through a mask and (PDF) for any text layer, annotation, attachment, info or XMP. Our own labels read back from the output are ignored, as are the digits the user chose to keep visible. Findings come with a crop from the output; "Mask these too" adds them as masks. It never blocks Download.
 
 ## Module map
 
@@ -61,7 +61,7 @@ src/
   main.ts, App.svelte          mounts the app; home screen, paste, share-target hand-over
   config.ts                    every tunable default in one place
   app/                         Svelte UI and state
-    DropZone, Working, Result, Viewer (canvas + mask overlay), TextPanel, VerifyPanel, SettingsDrawer, PasswordDialog
+    DropZone, Working, Result, Viewer (canvas + mask overlay), TextPanel, Offer, VerifyPanel, SettingsDrawer, PasswordDialog
     job.svelte.ts              one file's job: progress, cancel, result
     review.svelte.ts           the review session (zoom, edit mode, download/share, double-check)
     settings(.svelte).ts       visitor overrides, stored in localStorage
@@ -72,7 +72,7 @@ src/
     ocr/                       Tesseract.js worker management, languages, enhancement, binarising
     detect/                    (see below)
     redact/                    fill + noise, labels
-    review/                    mask model, page text, hit testing, undo history, page keeper, ReviewDocument
+    review/                    mask model, page text, keep-last-4, hit testing, undo history, page keeper, ReviewDocument
     export/                    image + PDF builders, file names
     verify/                    Double-check and the coverage check
     capabilities.ts            what this browser can do (WebAssembly SIMD, BarcodeDetector ...)

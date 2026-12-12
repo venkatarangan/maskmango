@@ -35,6 +35,7 @@
     itemId: number;
     first: boolean;
     manual: boolean;
+    drawn: boolean;
     enabled: boolean;
     label: string;
     style: string;
@@ -61,6 +62,7 @@
         itemId: r.itemId,
         first,
         manual: r.manual,
+        drawn: r.manual && !!items.get(r.itemId) && isManual(items.get(r.itemId)!),
         enabled: r.enabled,
         label: labels.get(r.itemId) ?? '',
         style: `left:${pct(r.rect.x, size.width)};top:${pct(r.rect.y, size.height)};width:${pct(r.rect.w, size.width)};height:${pct(r.rect.h, size.height)};z-index:${(r.manual ? 2000 : 1) + Math.round(1000 * (1 - (r.rect.w * r.rect.h) / (size.width * size.height)))}`,
@@ -232,14 +234,18 @@
     const k = screenToPage();
     if (g.dragging) {
       const box = dragBox(g.startPage, end, size, config.review.minBoxPx * k);
-      if (box) doc.model.addManual(session.page, box);
+      const added = box ? doc.model.addManual(session.page, box) : null;
+      if (added) session.drew(added.id);
       return;
     }
     // A tap. A finger or pen is bigger than a thin mask, so it reaches a little beyond one; a mouse does not.
     const slop = e.pointerType === 'mouse' ? 0 : config.review.hitSlopPx * k;
     const targets: HitTarget[] = rects.map((r) => ({ id: r.itemId, rect: r.rect, manual: r.manual }));
+    // Shift, or "up to another word", means the words; otherwise a mask under the tap wins over them.
+    if ((e.shiftKey || session.ranging) && session.tapWord(end.x, end.y, slop, e.shiftKey)) return;
     const id = hitTest(targets, end.x, end.y, slop);
     if (id !== null) session.toggleItem(id);
+    else session.tapWord(end.x, end.y, slop, false);
   }
 
   function cancel(e?: PointerEvent) {
@@ -381,7 +387,8 @@
                 onclick={() => boxClick(b)}
                 onkeydown={(e) => boxKey(e, b)}
               ></button>
-              {#if b.manual}
+              <!-- no × on picked words: it would cover the text beside them, where the next tap goes -->
+              {#if b.drawn}
                 <div class="del-wrap" style={b.style}>
                   <button type="button" class="del" aria-label={`Delete ${b.label}`} onclick={() => deleteBox(b.itemId)}>
                     <Icon name="close" />

@@ -11,6 +11,8 @@ export interface ReviewItem {
   enabled: boolean;
   /** Written on the mask in the output, e.g. "[NAME]". */
   label?: string;
+  /** The mask stops short so that the last digits of a long number stay readable (see keep.ts). */
+  keepLast?: boolean;
 }
 
 export const isManual = (item: ReviewItem) => item.finding.source === 'manual';
@@ -33,7 +35,7 @@ export interface ChipCount {
 type Snapshot = ReviewItem[][]; // per page; items are never mutated, only replaced
 
 /** What one step did, seen going forward: an item was masked, shown, added or deleted. */
-export type ChangeKind = 'masked' | 'shown' | 'added' | 'deleted' | 'labelled';
+export type ChangeKind = 'masked' | 'shown' | 'added' | 'deleted' | 'labelled' | 'trimmed';
 export interface Change {
   page: number;
   id: number;
@@ -58,6 +60,7 @@ export function diffSnapshots(from: Snapshot, to: Snapshot): Change[] {
       if (!old) out.push({ page, id, kind: 'added', item });
       else if (old.enabled !== item.enabled) out.push({ page, id, kind: item.enabled ? 'masked' : 'shown', item });
       else if (old.label !== item.label) out.push({ page, id, kind: 'labelled', item });
+      else if (old.keepLast !== item.keepLast) out.push({ page, id, kind: 'trimmed', item });
     }
     for (const [id, item] of before) if (!after.has(id)) out.push({ page, id, kind: 'deleted', item });
   }
@@ -248,6 +251,44 @@ export class ReviewModel {
     if (!item || item.label === text) return false;
     this.commit(this.withPage(page, this.pages[page].map((i) => (i.id === id ? { ...i, label: text } : i))));
     return true;
+  }
+
+  setKeepLast(page: number, id: number, on: boolean): boolean {
+    const item = this.find(page, id);
+    if (!item || !!item.keepLast === on) return false;
+    this.commit(this.withPage(page, this.pages[page].map((i) => (i.id === id ? { ...i, keepLast: on || undefined } : i))));
+    return true;
+  }
+
+  /** How many other pages have no hand-drawn box where this one is. */
+  pagesWithout(page: number, id: number): number {
+    return this.copies(page, id).length;
+  }
+
+  /** Puts a hand-drawn box at the same place (in proportion to the page) on every page that lacks it, as one step. */
+  copyToAll(page: number, id: number): number {
+    const copies = this.copies(page, id);
+    if (!copies.length) return 0;
+    const from = this.find(page, id)!;
+    const next = this.pages.map((p) => p);
+    for (const c of copies) next[c.page] = [...next[c.page], { id: this.nextId++, enabled: true, label: from.label, finding: { ...from.finding, bbox: c.bbox } }];
+    this.commit(next);
+    return copies.length;
+  }
+
+  private copies(page: number, id: number): { page: number; bbox: BBox }[] {
+    const item = this.find(page, id);
+    const box = item?.finding.bbox;
+    if (!item || !box || !isManual(item)) return [];
+    const from = this.sizes[page];
+    return this.sizes.flatMap((size, p) => {
+      if (p === page) return [];
+      const kx = size.width / from.width;
+      const ky = size.height / from.height;
+      const bbox = { x: box.x * kx, y: box.y * ky, w: box.w * kx, h: box.h * ky };
+      const near = (b?: BBox) => !!b && Math.abs(b.x - bbox.x) + Math.abs(b.y - bbox.y) + Math.abs(b.w - bbox.w) + Math.abs(b.h - bbox.h) < 4;
+      return this.pages[p].some((i) => i.enabled && isManual(i) && near(i.finding.bbox)) ? [] : [{ page: p, bbox }];
+    });
   }
 
   /** Labels every mask that has none, or with `null` removes all labels; one undoable step. */

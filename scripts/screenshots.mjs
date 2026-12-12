@@ -103,7 +103,7 @@ try {
 
     // Page text beside the preview, with labels on the masks.
     await page.getByTestId('text-toggle').click();
-    await page.getByRole('button', { name: 'Labels', exact: true }).click();
+    await page.getByRole('button', { name: 'Masks', exact: true }).click();
     await page.getByRole('button', { name: 'Label all masks' }).click();
     await page.getByTestId('text-panel').getByRole('button', { name: 'Text', exact: true }).click();
     await page.waitForTimeout(800);
@@ -113,7 +113,7 @@ try {
     await page.waitForTimeout(600);
     await shot(page, '09-page-text.png');
     await page.setViewportSize(desktop.viewport);
-    await page.getByRole('button', { name: 'Labels', exact: true }).click();
+    await page.getByRole('button', { name: 'Masks', exact: true }).click();
     await page.getByRole('button', { name: 'Remove labels' }).click();
     await page.getByTestId('text-toggle').click();
 

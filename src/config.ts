@@ -208,6 +208,14 @@ export const config = {
     // Original page rasters are held as bitmaps up to this many pixels in total (4 bytes each); further
     // pages are kept as lossless PNGs and decoded when needed.
     keepBitmapPixels: 48_000_000,
+    // "Mask on all pages" after pressing a word asks for a look first when the text is this short or this common.
+    // "Keep last 4 visible" is offered for a number of at least this many digits.
+    keepLast: 4,
+    keepMinDigits: 8,
+    // Masks it is offered on: number types, and boxes the user picked or drew ('custom'). Never dates.
+    keepLastCategories: ['aadhaar', 'card', 'bankAccount', 'ssn', 'phone', 'custom'] as string[],
+    pickCheckLetters: 3,
+    pickCheckMatches: 15,
     minBoxPx: 6, // a drawn box must be at least this many screen pixels wide and tall
     hitSlopPx: 4, // extra reach (screen pixels) around a mask for finger and pen taps (never for a mouse)
     dragThresholdPx: 6, // a pointer that moves more than this (screen pixels) is drawing, not tapping

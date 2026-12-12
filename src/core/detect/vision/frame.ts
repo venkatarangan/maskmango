@@ -66,5 +66,7 @@ export function findFrame(img: Luma, box: BBox, opts = config.vision.scene.face.
   const top = search('top');
   const bottom = search('bottom');
   if (left === null || right === null || top === null || bottom === null) return null;
-  return { x: left, y: top, w: right - left, h: bottom - top };
+  // Each side is the line where the edge was met, which can still be photo (on the right and bottom it is the photo's
+  // last column and row). Take that line and one more on every side: a pixel of border is harmless, one of photo is not.
+  return { x: left - 1, y: top - 1, w: right - left + 3, h: bottom - top + 3 };
 }
