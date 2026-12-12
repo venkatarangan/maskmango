@@ -7,7 +7,12 @@ import { CancelledError } from '../core/load/errors';
 import type { ReviewDocument } from '../core/review/document';
 import { announceChange, pageToShow } from '../core/review/describe';
 import { moveBox, resizeBox } from '../core/review/hit';
-import { isManual, type LastChange, type ReviewItem } from '../core/review/model';
+import { isManual, isPicked, type LastChange, type ReviewItem } from '../core/review/model';
+import { findMatches, isBlank, isMasked, planToggle } from '../core/review/text';
+import { defaultLabel } from '../core/redact/labels';
+import { createCanvas, context2d, releaseCanvas } from '../core/canvas';
+import { unionBox } from '../core/detect/text';
+import type { BBox, Word } from '../core/detect/types';
 import type { IntRect } from '../core/redact';
 import { chipLabel } from './format';
 import { residualFindings, type Residual, type VerifyReport, type VerifyStage } from '../core/verify';
@@ -30,6 +35,8 @@ export class ReviewSession {
   zoom = $state(1);
   edit = $state(false);
   showOriginal = $state(false);
+  /** The page-text view (advanced editing) is open. */
+  textOpen = $state(false);
   verify = $state<VerifyState>({ status: 'idle' });
   busy = $state<'download' | 'share' | null>(null);
   /** True while a file is being rebuilt because an edit landed during the build ("Updating..."). */
@@ -63,7 +70,7 @@ export class ReviewSession {
   get coverage(): CoverageWarning[] {
     void this.version;
     const items = this.doc.model.all().map(({ item }) => ({ category: item.finding.category, masked: item.enabled, field: item.finding.field }));
-    const drawn = this.doc.model.all().filter(({ item }) => item.enabled && isManual(item)).length;
+    const drawn = this.doc.model.all().filter(({ item }) => item.enabled && (isManual(item) || isPicked(item))).length;
     return coverageWarnings(this.result.docTypes.flat(), items, drawn);
   }
 
@@ -141,7 +148,67 @@ export class ReviewSession {
     this.doc.model.redo();
   }
 
-  private labelOf = (item: ReviewItem): string => (isManual(item) ? 'Drawn box' : chipLabel(item.finding.category, config.categories.find((c) => c.id === item.finding.category)?.label ?? item.finding.category));
+  // ---- page text (advanced editing) ----
+
+  /** Masks or shows these words of the current page (a word, or a whole line). */
+  toggleWords(words: Word[]): void {
+    const picked = new Set(this.doc.model.items(this.page).filter(isPicked).map((i) => i.id));
+    this.doc.model.applyPlan(this.page, planToggle(words, this.doc.rects(this.page), picked));
+  }
+
+  /** Where the text is found on all pages, and how many of those places are not masked yet. */
+  search(query: string): { total: number; pages: number; open: { page: number; boxes: BBox[] }[] } {
+    let total = 0;
+    let pages = 0;
+    const open: { page: number; boxes: BBox[] }[] = [];
+    for (let page = 0; page < this.pageCount; page++) {
+      const matches = findMatches(this.doc.pages[page].words, query);
+      if (!matches.length) continue;
+      total += matches.length;
+      pages++;
+      const rects = this.doc.rects(page);
+      const boxes = matches.filter((m) => !m.every((w) => isMasked(w, rects))).map((m) => unionBox(m.map((w) => w.bbox)));
+      if (boxes.length) open.push({ page, boxes });
+    }
+    return { total, pages, open };
+  }
+
+  maskAll(open: { page: number; boxes: BBox[] }[]): void {
+    this.doc.model.addPicked(open);
+  }
+
+  setLabel(id: number, text: string): void {
+    this.doc.model.setLabel(this.page, id, text);
+  }
+  labelAll(on: boolean): void {
+    this.doc.model.labelAll(on ? (item) => defaultLabel(item.finding.category) : null);
+  }
+
+  /** Words of the page's stored text that cannot be seen on it (white on white and the like). */
+  async hiddenWords(page: number): Promise<Set<number>> {
+    const out = new Set<number>();
+    const stored = this.doc.pages[page].words.filter((w) => w.conf === undefined);
+    if (!stored.length) return out;
+    const { bitmap, release } = await this.doc.pages[page].source.get();
+    const canvas = createCanvas(bitmap.width, bitmap.height);
+    try {
+      const ctx = context2d(canvas, { willReadFrequently: true });
+      ctx.drawImage(bitmap, 0, 0);
+      for (const { id, bbox } of stored) {
+        const x = Math.max(0, Math.floor(bbox.x));
+        const y = Math.max(0, Math.floor(bbox.y));
+        const w = Math.min(canvas.width - x, Math.ceil(bbox.w));
+        const h = Math.min(canvas.height - y, Math.ceil(bbox.h));
+        if (w > 1 && h > 1 && isBlank(ctx.getImageData(x, y, w, h).data)) out.add(id);
+      }
+    } finally {
+      releaseCanvas(canvas);
+      release();
+    }
+    return out;
+  }
+
+  private labelOf = (item: ReviewItem): string => (isManual(item) ? 'Drawn box' : isPicked(item) ? 'Picked text' : chipLabel(item.finding.category, config.categories.find((c) => c.id === item.finding.category)?.label ?? item.finding.category));
 
   /** Says what a change did (screen readers); after Undo or Redo also shows where it happened. */
   private afterChange(last: LastChange): void {

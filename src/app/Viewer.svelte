@@ -2,7 +2,8 @@
   import { onMount, tick, untrack } from 'svelte';
   import { config } from '../config';
   import { distance, dragBox, hitTest, isDrag, pinchZoom, type HitTarget } from '../core/review/hit';
-  import { isManual } from '../core/review/model';
+  import { isManual, isUserAdded } from '../core/review/model';
+  import { drawLabels } from '../core/redact/labels';
   import { chipLabel } from './format';
   import type { ReviewSession } from './review.svelte';
   import Icon from './Icon.svelte';
@@ -45,7 +46,7 @@
     const counts = new Map<string, number>();
     const labels = new Map<number, string>();
     for (const item of items.values()) {
-      const base = isManual(item) ? 'Drawn box' : categoryLabel(item.finding.category);
+      const base = isManual(item) ? 'Drawn box' : isUserAdded(item) ? 'Picked text' : categoryLabel(item.finding.category);
       const n = (counts.get(base) ?? 0) + 1;
       counts.set(base, n);
       labels.set(item.id, `${base} ${n}`);
@@ -82,6 +83,7 @@
     const h = Math.max(1, Math.round((w * height) / width));
     const masked = !session.showOriginal;
     const fills = masked ? doc.maskedRects(page) : [];
+    const labels = masked ? doc.labels(page) : [];
     const held = await doc.pages[page].source.get();
     try {
       if (token !== drawToken) return;
@@ -96,6 +98,7 @@
         const k = w / width;
         ctx.fillStyle = doc.style.fill;
         for (const r of fills) ctx.fillRect(r.x * k, r.y * k, r.w * k, r.h * k);
+        drawLabels(ctx, labels, k);
       }
       canvas.dataset.drawn = `${session.version}:${page}:${masked ? 'masked' : 'original'}`;
     } finally {

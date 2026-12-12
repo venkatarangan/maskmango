@@ -31,7 +31,7 @@ export interface Word {
   sideways?: boolean;
 }
 
-export type FindingSource = 'rule' | 'label' | 'template' | 'vision' | 'ner' | 'gemini-nano' | 'qwen' | 'verify' | 'manual';
+export type FindingSource = 'rule' | 'label' | 'template' | 'vision' | 'ner' | 'gemini-nano' | 'qwen' | 'verify' | 'manual' | 'picked';
 
 /** Something to mask: either words (text findings) or a box (faces, QR codes, hand-drawn). */
 export interface Finding {

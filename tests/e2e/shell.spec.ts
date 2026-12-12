@@ -53,7 +53,7 @@ test('privacy policy is linked from the footer and says what it must', async ({ 
   await page.locator('footer.footer').getByRole('link', { name: 'Privacy' }).click();
   await expect(page).toHaveURL(/\/privacy\/$/);
   await expect(page.getByRole('heading', { name: 'Privacy policy' })).toBeVisible();
-  await expect(page.getByText('Effective 10 December 2026')).toBeVisible();
+  await expect(page.getByText('Effective 12 December 2026')).toBeVisible();
   await expect(page.getByText('maskmango.settings.v1')).toBeVisible();
   await expect(page.getByRole('link', { name: 'GitHub General Privacy Statement' })).toBeVisible();
 });

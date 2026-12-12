@@ -1,15 +1,23 @@
 # Changelog
 
-## 0.5.8 (December 2026)
+## 0.6.0: public release (December 2026)
 
-- Fix: on digital PDF pages, typed text boxes and stamps, and text drawn as shapes (outlined text), were never read, so personal details in them stayed visible. They are now read and masked. Pages of ordinary text are not slowed down; pages with tables or drawings may take a little longer.
-- Downloads and shares now use a random file name (masked-xxxxxxxx), since the original name can itself hold personal details. Untick "Random file name" next to Download to keep the original name; the choice is remembered.
+MaskMango hides personal details in photos and PDFs, entirely in your browser.
 
-## 0.5.7 (December 2026)
+- Photos (JPEG, PNG, WebP) and PDFs, up to 10 MB and 50 pages, returned in the same format. Masks are drawn into the pixels; the output has no text layer and none of the original's metadata.
+- Finds Indian and US identity numbers, bank and card numbers, phones, emails, dates of birth, names, addresses, QR codes, barcodes, faces and number plates. Eleven Indian languages can be added.
+- Reads PDF pages from their text layer and also from scans and pictures, filled-in forms, typed text boxes, stamps and text drawn as shapes.
+- Review: show or draw masks, switch categories, undo. Page text: mask any word or line, find a word on every page, see stored text that cannot be seen. Labels on masks. Double-check reads the finished file again.
+- Downloads under a random file name, with a switch to keep the original name.
+- No upload, sign-up, ads or tracking; works offline after the first visit.
+
+## Development history before the public release
+
+### 0.5.7 (December 2026)
 
 - About page: the MaskMango preview card is shown under the page title. It is kept for offline use once the page has been opened.
 
-## 0.5.6 (December 2026)
+### 0.5.6 (December 2026)
 
 More fixes from real cards.
 
@@ -18,11 +26,11 @@ More fixes from real cards.
 - Aadhaar card front: no mask on the header strip or on "Government of India", even when OCR garbles the header.
 - Wording: the About page and the home page say "mask" instead of "redact or blur".
 
-## 0.5.5 (December 2026)
+### 0.5.5 (December 2026)
 
 - Link previews: sharing the site on WhatsApp, LinkedIn, X or Facebook now shows a picture (a dark card with the logo, what MaskMango does, the address, "Free", and an ID card with its details masked). The picture is not part of the offline download.
 
-## 0.5.4 (December 2026)
+### 0.5.4 (December 2026)
 
 Review screen and home page.
 
@@ -32,7 +40,7 @@ Review screen and home page.
 - On the smallest phones (320-360 px) the app bar shows the logo without the name, so About, Source code and Settings stay on screen.
 - The home page opens with what Mask Mango is, linked to the About page, and mentions Social Security numbers.
 
-## 0.5.3 (December 2026)
+### 0.5.3 (December 2026)
 
 Fixes found on real Aadhaar, eAadhaar, PAN, voter ID and passport scans: fewer masks on the card's own printing, more of the personal details caught.
 
@@ -44,7 +52,7 @@ Fixes found on real Aadhaar, eAadhaar, PAN, voter ID and passport scans: fewer m
 - US Social Security card: the number and the name under it are masked, not the printed notes. Small, sharp pictures placed in a PDF are read at their own resolution.
 - A mask no longer runs as one bar across two cards printed side by side, and number-plate patterns are not looked for on ID cards.
 
-## 0.5.2 (December 2026)
+### 0.5.2 (December 2026)
 
 Fewer false alarms on ordinary pages, and sturdier reading of crooked, dim and soft pictures of ID cards.
 
@@ -58,7 +66,7 @@ Fewer false alarms on ordinary pages, and sturdier reading of crooked, dim and s
 - Measured on 72 perturbed copies of the eight real ID samples (62 expected regions each; before to after): turned +3 degrees 43 to 50, turned -3 degrees 46 to 48, JPEG quality 60 47 to 50, 0.7x 44 to 46, 1.5x 50 to 50, dimmed 53 to 53, cropped 5% 52 to 52, slanted 52 to 50, originals 60 to 60 (62 of 62 on the local real-sample test). Not yet reached: 56 of 62 for every type. Remaining gaps: faint ghost photos, QR codes on soft copies, the small second MRZ line of one passport, and a PAN date of birth that OCR cannot read on a slanted or shrunk card.
 - Tests: synthetic false-positive fixtures (`npm run fixtures:misfires`, end-to-end checks in `tests/e2e/misfires.spec.ts`), unit tests for each fix, and `npm run test:local:perturb`, a local-only run of the real ID samples turned, recompressed, shrunk, enlarged, cropped, dimmed and slanted.
 
-## 0.5.1 (December 2026)
+### 0.5.1 (December 2026)
 
 Docs, About, screenshots. No change to detection or masking.
 
@@ -69,7 +77,7 @@ Docs, About, screenshots. No change to detection or masking.
 - package.json: repository, bugs and homepage fields, Node 22 in `engines`. THIRD_PARTY_NOTICES brought up to date (the Comlink line removed: it is not used). Workflows: job time limits and a note that `test:local` is not run in CI. More ignore rules.
 - Tests: end-to-end checks for the new About sections and the privacy page.
 
-## 0.5.0 (December 2026)
+### 0.5.0 (December 2026)
 
 Better ID documents: Aadhaar, PAN and passport pages that were only partly masked are now caught, including low-resolution, soft and skewed pictures.
 
@@ -85,7 +93,7 @@ Better ID documents: Aadhaar, PAN and passport pages that were only partly maske
 - Coverage check: each recognised document type has expected fields (for example Aadhaar front: number, name, date of birth, photo). When one is missing a warning appears in the result summary and in Double-check, and drawing a box counts as filling a gap. Double-check also reports how many readable words remain outside the masks, as information.
 - Tests: synthetic-layout unit tests for each of the above (MRZ forms, echo, structural types, fuzzy labels, PAN layouts, tight boxes, readings, a generated QR code for the locator, snapping, banner and layout steps, coverage warnings), 601 in all. `npm run test:local` checks eight real ID samples and three photos against a private expected-regions file.
 
-## 0.4.0 (December 2026)
+### 0.4.0 (December 2026)
 
 Everyday photos (Phase 3.5): people, number plates and small print on signs, not just ID cards.
 
@@ -98,7 +106,7 @@ Everyday photos (Phase 3.5): people, number plates and small print on signs, not
 - A face mask grows to the photo frame where one is found, as before; settings and chips know the new category.
 - Tests: unit tests for YuNet decoding, landmark checks, merging and the re-look rule, tile planning, plate decoding and merging, text-region geometry (rotated rectangle to bounding box, straightening), CTC decoding, crop preparation, the classifier, the plate rules and the scene-word rules; a drawn street scene with posters of the Mona Lisa, a car with an invented plate and a shop board with an invented phone number (`npm run fixtures:scene`); end-to-end photo tests; a local-only regression run on real photos and ID samples (`npm run test:local`, needs a `test-samples/` folder that is never committed).
 
-## 0.3.0 (December 2026)
+### 0.3.0 (December 2026)
 
 QR codes, faces and Indian languages (Phase 3), plus editing-safety fixes from the review of Phase 2.
 
@@ -113,7 +121,7 @@ QR codes, faces and Indian languages (Phase 3), plus editing-safety fixes from t
 - Fixes from the Phase 2 review: the export is rebuilt only for the current masks; mouse hit slop and dragging from a mask; undo navigates to, highlights and announces an off-page change; the "Added N masks" message goes stale correctly; one prebuild at a time and a deferred prebuild on phones while editing; Share needs a fresh tap ("Share now"); two-finger pan and pinch in Edit mode; keyboard drawing and accessible names; steadier end-to-end tests (workers capped at four).
 - Tests: synthetic Aadhaar front and back with a QR code, a card with PDF417 and Code128, a plain photo card, a Hindi form and a signature form (`npm run fixtures:vision`); public-domain photo (Mona Lisa) and open-licence Noto fonts for the fixtures, with sources and licences in `tests/fixtures`.
 
-## 0.2.0 (December 2026)
+### 0.2.0 (December 2026)
 
 Review and verify (Phase 2), plus fixes from the review of Phase 1.
 
@@ -124,7 +132,7 @@ Review and verify (Phase 2), plus fixes from the review of Phase 1.
 - PDFs: text-layer word boxes are measured with the item's font and given room between words; values typed into form fields are read and masked; pictures placed on digital pages are OCRed; a bug in the order of successive transforms when locating pictures is fixed.
 - The OCR worker is released on Start over and after the page has been hidden for a while; a shared file is removed from the cache even if reading it fails.
 
-## 0.1.0 (December 2026)
+### 0.1.0 (December 2026)
 
 Core (Phase 1): masking works for photos and PDFs.
 
@@ -136,7 +144,7 @@ Core (Phase 1): masking works for photos and PDFs.
 - OCR and PDF engine files are served from the site itself, work under the strict Content-Security-Policy, and are cached for offline use.
 - Synthetic test documents with JSON answer files (`npm run fixtures`); unit tests for validators, rules, labels, templates, redaction, export and loading; end-to-end tests for every fixture, including offline and share-target runs.
 
-## 0.0.1 (December 2026)
+### 0.0.1 (December 2026)
 
 Scaffold (Phase 0). No detection or redaction yet.
 

@@ -3,7 +3,7 @@
 import { findingBoxes } from '../detect/boxes';
 import type { Word } from '../detect/types';
 import { exactRect, padBoxAvoiding, type IntRect, type RedactStyle } from '../redact';
-import { isManual, type ReviewItem } from './model';
+import { isManual, isUserAdded, type ReviewItem } from './model';
 
 export interface ItemRect {
   itemId: number;
@@ -27,7 +27,7 @@ export function pageRects(items: readonly ReviewItem[], words: Word[], style: Pi
     const exact = manual || item.finding.source === 'vision';
     for (const box of findingBoxes(item.finding, words)) {
       const rect = exact ? exactRect(box, size) : padBoxAvoiding(box, item.finding.field === 'mrz' ? { ...style, paddingRatio: style.paddingRatio * 2.5, minPaddingPx: style.minPaddingPx * 1.5 } : style, size, near(box));
-      if (rect.w > 0 && rect.h > 0) out.push({ itemId: item.id, rect, manual, enabled: item.enabled });
+      if (rect.w > 0 && rect.h > 0) out.push({ itemId: item.id, rect, manual: isUserAdded(item), enabled: item.enabled });
     }
   }
   return out;

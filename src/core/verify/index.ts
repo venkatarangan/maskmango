@@ -11,6 +11,7 @@ import { wordsFromOcr } from '../load/geometry';
 import { combineReadings } from '../load/passes';
 import type { SceneSession } from '../detect/scene/client';
 import type { ReviewDocument } from '../review/document';
+import { isOwnLabel } from '../redact/labels';
 import { analysePage, maxOverlap, readableRemains, type Rect } from './analyse';
 
 export interface VerifyCheck {
@@ -194,7 +195,8 @@ export async function doubleCheck(doc: ReviewDocument, options: VerifyOptions): 
     const { probeVision } = await import('../capabilities');
     const engineReady = (await probeVision()).face === 'ready';
     for (let p = 0; p < pages; p++) {
-      const combined = combineReadings((ocr[p] ?? []).map((r) => wordsFromOcr(r)));
+      const labels = doc.labels(p); // read back from the output, they are ours, not text showing through
+      const combined = combineReadings((ocr[p] ?? []).map((r) => wordsFromOcr(r.filter((w) => !isOwnLabel(w, labels)))));
       let words = combined.words;
       const masked: Rect[] = rects[p].filter((r) => r.enabled).map((r) => r.rect);
       const showing: Rect[] = rects[p].filter((r) => !r.enabled).map((r) => r.rect);

@@ -7,6 +7,7 @@ import { exportImage } from '../export/image';
 import { buildPdf, type PdfPage } from '../export/pdf';
 import { config } from '../../config';
 import { redactRects, type IntRect, type RedactStyle } from '../redact';
+import { drawLabels, type Label } from '../redact/labels';
 import { CancelledError } from '../load/errors';
 import { ReviewModel, type ReviewItem } from './model';
 import type { HeldPage } from './pages';
@@ -91,13 +92,26 @@ export class ReviewDocument {
       .map((r) => r.rect);
   }
 
+  /** The labels of a page's masks that are on: each on the largest rect of its item. */
+  labels(page: number): Label[] {
+    const texts = new Map(this.model.items(page).flatMap((i) => (i.enabled && i.label ? [[i.id, i.label] as const] : [])));
+    if (!texts.size) return [];
+    const largest = new Map<number, IntRect>();
+    for (const { itemId, rect } of this.rects(page)) {
+      const held = largest.get(itemId);
+      if (texts.has(itemId) && (!held || rect.w * rect.h > held.w * held.h)) largest.set(itemId, rect);
+    }
+    return [...largest].map(([id, rect]) => ({ rect, text: texts.get(id)! }));
+  }
+
   /** Draws one page, masked as in the file (fill and noise) or untouched, on a canvas of its own size. */
-  async renderFull(page: number, masked = true, rects: IntRect[] = masked ? this.maskedRects(page) : []): Promise<ReturnType<typeof createCanvas>> {
+  async renderFull(page: number, masked = true, rects: IntRect[] = masked ? this.maskedRects(page) : [], labels: Label[] = masked ? this.labels(page) : []): Promise<ReturnType<typeof createCanvas>> {
     const { bitmap, release } = await this.pages[page].source.get();
     try {
       const canvas = createCanvas(bitmap.width, bitmap.height);
       context2d(canvas).drawImage(bitmap, 0, 0);
       if (rects.length) redactRects(canvas, rects, this.style);
+      if (labels.length) drawLabels(context2d(canvas) as CanvasRenderingContext2D, labels);
       return canvas;
     } finally {
       release();
@@ -157,13 +171,14 @@ export class ReviewDocument {
   private start(version: number): BuiltEntry {
     // The state is read once, up front: edits made while the file is being written go into the next one.
     const rects = this.pages.map((_, i) => this.maskedRects(i));
+    const labels = this.pages.map((_, i) => this.labels(i));
     const previous = this.built?.promise;
     const entry: BuiltEntry = { version, blob: null, promise: Promise.resolve(null as unknown as Blob) };
     entry.promise = (async () => {
       await previous?.catch(() => {}); // one build in flight at most
       const stale = () => this.disposed || this.model.version !== version;
       if (stale()) throw new SupersededError();
-      const blob = await this.build(rects, stale);
+      const blob = await this.build(rects, stale, labels);
       entry.blob = blob;
       return blob;
     })();
@@ -174,9 +189,9 @@ export class ReviewDocument {
     return entry;
   }
 
-  private async build(rects: IntRect[][], stale: () => boolean): Promise<Blob> {
+  private async build(rects: IntRect[][], stale: () => boolean, labels: Label[][]): Promise<Blob> {
     if (this.kind === 'image') {
-      const canvas = await this.renderFull(0, true, rects[0]);
+      const canvas = await this.renderFull(0, true, rects[0], labels[0]);
       try {
         if (stale()) throw new SupersededError();
         return await exportImage(canvas, this.mime);
@@ -187,7 +202,7 @@ export class ReviewDocument {
     const pdfPages: PdfPage[] = [];
     for (let i = 0; i < this.pages.length; i++) {
       if (stale()) throw new SupersededError();
-      const canvas = await this.renderFull(i, true, rects[i]);
+      const canvas = await this.renderFull(i, true, rects[i], labels[i]);
       try {
         const jpeg = await canvasToBlob(canvas, 'image/jpeg', config.output.pdf.jpegQuality);
         pdfPages.push({ jpeg: new Uint8Array(await jpeg.arrayBuffer()), widthPt: this.pages[i].widthPt, heightPt: this.pages[i].heightPt });

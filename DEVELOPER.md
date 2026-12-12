@@ -10,6 +10,7 @@ Everything runs in the browser. There is no backend: the site is static files on
 flowchart TD
   A[Load: image or PDF] --> B{Text source}
   B -->|digital PDF page| C[pdf.js text layer + form fields]
+  C -->|annotations, leftover ink| D
   B -->|photo, scan, placed picture| D[Tesseract.js OCR]
   C --> E[Words with boxes]
   D --> E
@@ -31,7 +32,7 @@ flowchart TD
   H2 --> M
   H3 --> M
   M --> R[Review and edit<br/>toggle, draw, categories, undo]
-  R --> X[Redact: fill + noise drawn into the pixels]
+  R --> X[Redact: fill + noise drawn into the pixels,<br/>then optional labels]
   X --> O[Export: same format<br/>image re-encoded, PDF rebuilt as one image per page]
   O --> V[Double-check: open the output file again,<br/>second OCR pass, all detectors, structure checks]
 ```
@@ -39,15 +40,15 @@ flowchart TD
 In words, per file (`src/core/pipeline.ts`):
 
 1. **Load** (`core/load`). Images are decoded to a canvas (EXIF orientation applied; anything above 40 megapixels is scaled down). PDFs are opened with pdf.js (password prompt when needed) and each page is rendered, one page at a time so memory stays bounded.
-2. **Words.** A digital PDF page yields words from its text layer and from typed-in form fields. A photo, a scanned page, a page whose text layer is nearly empty (under 30 characters) or one covered by a large picture goes through Tesseract.js; a digital page with a placed picture (a pasted ID photo) is OCRed over the picture only. Small pictures are read more than once (original, 2x, contrast-enhanced) and the readings are combined; English is read first, then English plus the chosen extra languages.
+2. **Words.** A digital PDF page yields words from its text layer and from typed-in form fields. A photo, a scanned page, a page whose text layer is nearly empty (under 30 characters) or one covered by a large picture goes through Tesseract.js; a digital page with a placed picture (a pasted ID photo) is OCRed over the picture only. On digital pages, typed text boxes and stamps are OCRed over their rectangles, and `load/uncovered.ts` erases every word already readable from a copy of the page and OCRs whatever ink is left (text drawn as shapes, small pictures), from a sharper render. A page of plain text leaves nothing, so it costs no OCR; ruled tables can cost one short pass. Small pictures are read more than once (original, 2x, contrast-enhanced) and the readings are combined; English is read first, then English plus the chosen extra languages.
 3. **Classify** (`detect/classify.ts`). A cheap score from how much of the picture is text, recognised card templates and labels, size, colour and edge statistics decides `document`, `photo` or `mixed`. Only photos and mixed pictures pay for the scene search below.
 4. **Text detectors** (`detect/index.ts`), all over the same words: *rules* (regex plus validators such as Verhoeff, Luhn, MRZ check digits, GSTIN, libphonenumber), *labels* (a dictionary of field labels in English and eleven Indian languages; the value next to a label is masked), *templates* (card layouts for Aadhaar front and back, PAN, passport, voter ID, recognised by header words or by structure) and *MRZ* (passport machine-readable lines, whose values are also looked for elsewhere on the page). On a recognised document the rules prefer recall.
 5. **Vision detectors** (`detect/vision`, `detect/scene`), each optional and lazy: QR codes and barcodes (the browser's `BarcodeDetector` if it reads every needed format, otherwise zxing-wasm, with a locator that finds codes by finder patterns and bar texture when decoding fails; only the position is used, content is never decoded), faces (YuNet over an image pyramid with a re-look that discards false alarms), number plates (a D-FINE nano detector), signatures (off by default, ink near a label), and on photos, small text (PP-OCR detector and recogniser) whose words go back through the phone, email, ID-number and plate rules only. One failing detector never stops the others; the result page says what could not be searched.
 6. **Merge** (`detect/merge.ts`). Duplicates and overlaps become one finding per category; two categories claiming the same words are settled by priority and source rank.
-7. **Review** (`core/review`, `app/review.svelte.ts`). The page rasters are kept (`PageKeeper`) and every finding has an on/off switch; the user's own boxes are findings with source `manual`. Everything is undoable. The screen shows the original under masks; the output is always rebuilt from the original pixels and the current masks.
-8. **Redact** (`core/redact`). Each box grows by padding (15 percent of line height, at least 3 px), is filled solid and covered with random noise (`crypto.getRandomValues`), so the pixels underneath are destroyed, not hidden.
-9. **Export** (`core/export`). Images are re-encoded in their own format (EXIF and GPS gone). A PDF is built from scratch with pdf-lib: one JPEG per page at the page's size, no text layer, annotations, attachments, document info or XMP; the only metadata is `Producer`/`Creator` = MaskMango. The file is built in the background after each edit, so Download is instant.
-10. **Double-check** (`core/verify`). Opens the actual output file again, reads it with a separate OCR worker tuned for sensitivity (enlarged, black and white), runs all detectors including QR, faces, plates and small text, checks for text showing through a mask and (PDF) for any text layer, annotation, attachment, info or XMP. Findings come with a crop from the output; "Mask these too" adds them as masks. It never blocks Download.
+7. **Review** (`core/review`, `app/review.svelte.ts`). The page rasters are kept (`PageKeeper`) and every finding has an on/off switch; the user's own boxes are findings with source `manual`, and words masked from the Page text view (`review/text.ts`, `app/TextPanel.svelte`) have source `picked`. A mask may carry a label. Everything is undoable. The screen shows the original under masks; the output is always rebuilt from the original pixels and the current masks.
+8. **Redact** (`core/redact`). Each box grows by padding (15 percent of line height, at least 3 px), is filled solid and covered with random noise (`crypto.getRandomValues`), so the pixels underneath are destroyed, not hidden. Labels (`redact/labels.ts`) are drawn on top as pixels.
+9. **Export** (`core/export`). Images are re-encoded in their own format (EXIF and GPS gone). A PDF is built from scratch with pdf-lib: one JPEG per page at the page's size, no text layer, annotations, attachments, document info or XMP; the only metadata is `Producer`/`Creator` = MaskMango. The download name is `masked-<random>` unless the visitor keeps the original one. The file is built in the background after each edit, so Download is instant.
+10. **Double-check** (`core/verify`). Opens the actual output file again, reads it with a separate OCR worker tuned for sensitivity (enlarged, black and white), runs all detectors including QR, faces, plates and small text, checks for text showing through a mask and (PDF) for any text layer, annotation, attachment, info or XMP. Our own labels read back from the output are ignored. Findings come with a crop from the output; "Mask these too" adds them as masks. It never blocks Download.
 
 ## Module map
 
@@ -60,18 +61,18 @@ src/
   main.ts, App.svelte          mounts the app; home screen, paste, share-target hand-over
   config.ts                    every tunable default in one place
   app/                         Svelte UI and state
-    DropZone, Working, Result, Viewer (canvas + mask overlay), VerifyPanel, SettingsDrawer, PasswordDialog
+    DropZone, Working, Result, Viewer (canvas + mask overlay), TextPanel, VerifyPanel, SettingsDrawer, PasswordDialog
     job.svelte.ts              one file's job: progress, cancel, result
     review.svelte.ts           the review session (zoom, edit mode, download/share, double-check)
     settings(.svelte).ts       visitor overrides, stored in localStorage
     share.ts                   Web Share Target hand-over
   core/
     pipeline.ts                load -> words -> detect for one file
-    load/                      image.ts, pdf.ts (pdf.js), geometry, dpi, multi-reading passes
+    load/                      image.ts, pdf.ts (pdf.js), uncovered.ts, geometry, dpi, multi-reading passes
     ocr/                       Tesseract.js worker management, languages, enhancement, binarising
     detect/                    (see below)
-    redact/                    fill + noise
-    review/                    mask model, hit testing, undo history, page keeper, ReviewDocument
+    redact/                    fill + noise, labels
+    review/                    mask model, page text, hit testing, undo history, page keeper, ReviewDocument
     export/                    image + PDF builders, file names
     verify/                    Double-check and the coverage check
     capabilities.ts            what this browser can do (WebAssembly SIMD, BarcodeDetector ...)

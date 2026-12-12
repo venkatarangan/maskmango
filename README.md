@@ -7,12 +7,14 @@ A free, open-source tool that hides personal details in photos and PDFs, right i
 ## Features
 
 - **IDs and documents.** Aadhaar, PAN, passport (with its machine-readable lines), voter ID, driving licence, US SSN, bank and card numbers, phones, emails, dates of birth, names and addresses, plus QR codes and barcodes.
-- **Photos.** Every visible face, vehicle number plates and phone numbers on signs.
-- **PDFs and images in, same format out.** JPEG, PNG, WebP and PDF (digital or scanned, up to 10 MB and 50 pages). The mask is drawn into the pixels, and the output carries no text layer and no metadata. It downloads under a random file name unless you turn that off.
-- **Review.** Show what is under any mask, draw your own, switch whole categories off, undo. **Double-check** then reads the finished file again and reports anything still visible.
-- **Private and offline.** No upload, sign-up, ads, cookies or tracking. Works offline after the first visit and installs as an app on phones.
+- **Photos.** Faces, vehicle number plates and phone numbers on signs.
+- **PDFs and images in, same format out.** JPEG, PNG, WebP and PDF (digital or scanned, up to 10 MB and 50 pages). The mask is drawn into the pixels, and the output carries no text layer and none of the original's metadata. PDF pages are read from their text layer and also from scans and pictures, filled-in forms, typed notes, stamps and text drawn as shapes. It downloads under a random file name unless you turn that off.
+- **Review.** Show what is under any mask, draw your own, switch whole categories off, undo. **Double-check** then reads the finished file again and reports what it can still find.
+- **Page text.** For finer control, see the text read from each page, mask any word or line, find a word on every page, and spot stored text that cannot be seen.
+- **Labels.** Write `[NAME]`, `[PHONE]` or your own label on the masks, so a person or an AI reading the file knows what was there.
+- **Private and offline.** No upload, sign-up, ads, cookies or tracking. Works offline after the first visit (the optional models are kept once they have been used) and installs as an app on phones.
 
-Detection is best effort: always check the preview before you share a file.
+Detection is best effort: run Double-check and look through every page before you share a file. A mask's size still hints at how long the hidden text was, and a PDF whose stored text differs from what the page shows can get past the first reading (Double-check reads the finished pages themselves).
 
 ## Screenshots
 
@@ -20,7 +22,9 @@ Detection is best effort: always check the preview before you share a file.
 | --- | --- | --- |
 | <img src="screenshots/03-result.png" alt="A masked payslip PDF with summary chips" width="380"> | <img src="screenshots/06-result-id.png" alt="A masked ID card image" width="380"> | <img src="screenshots/07-phone-result.png" alt="The result on a phone" width="190"> |
 
-More in [screenshots/](screenshots/) (home, progress, Edit mode, Double-check, dark theme), made from synthetic test files only.
+<img src="screenshots/09-page-text.png" alt="The page text beside the preview, with labels such as [PHONE] on the masks" width="760">
+
+More in [screenshots/](screenshots/) (home, progress, Edit mode, page text, Double-check, dark theme), made from synthetic test files only.
 
 ## Verify it yourself
 

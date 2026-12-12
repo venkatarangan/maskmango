@@ -1,6 +1,6 @@
 # MaskMango privacy policy
 
-Effective 10 December 2026. This page is also at [mask.mangoidiots.com/privacy/](https://mask.mangoidiots.com/privacy/).
+Effective 12 December 2026. This page is also at [mask.mangoidiots.com/privacy/](https://mask.mangoidiots.com/privacy/).
 
 MaskMango hides personal details in photos and PDFs. The short version: **your files never leave your device**, and MaskMango collects nothing about you.
 
@@ -17,7 +17,7 @@ MaskMango hides personal details in photos and PDFs. The short version: **your f
 
 ## What is stored on your device
 
-- **Settings.** If you change a setting (what to mask, mask colour, noise level, extra document languages, and so on), only your choice is saved, in your browser's local storage under the key `maskmango.settings.v1`. "Reset to defaults" in Settings removes it. It never leaves your device and contains nothing about your files.
+- **Settings.** If you change a setting (what to mask, mask colour, noise level, extra document languages, whether to use a random file name, and so on), only your choice is saved, in your browser's local storage under the key `maskmango.settings.v1`. "Reset to defaults" in Settings removes it. It never leaves your device and contains nothing about your files. What you type while reviewing a file (searches and mask labels) is never saved.
 - **The app itself.** The browser's service worker keeps a copy of MaskMango's own code, text-recognition engine and English language data so the app works offline. Optional parts (QR and barcode reader, face, number-plate and small-text models, extra document languages) are fetched the first time they are needed and then cached the same way. These are the app's own files, not yours. Clearing the site's data in your browser removes all of it.
 
 ## Downloads, and the one future exception

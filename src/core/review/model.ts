@@ -9,13 +9,18 @@ export interface ReviewItem {
   finding: Finding;
   /** Masked in the output when true; shown as a dashed outline over the original pixels when false. */
   enabled: boolean;
+  /** Written on the mask in the output, e.g. "[NAME]". */
+  label?: string;
 }
 
 export const isManual = (item: ReviewItem) => item.finding.source === 'manual';
+export const isPicked = (item: ReviewItem) => item.finding.source === 'picked';
+/** Masks the user made (drawn, or picked from the page text): they can be deleted, not only switched off. */
+export const isUserAdded = (item: ReviewItem) => isManual(item) || isPicked(item);
 
-/** Grouping key of the summary chips: a finding's category, or "manual" for hand-drawn boxes. */
-export type ChipKey = CategoryId | 'manual';
-export const chipKey = (item: ReviewItem): ChipKey => (isManual(item) ? 'manual' : item.finding.category);
+/** Grouping key of the summary chips: a finding's category, or how the user made the mask. */
+export type ChipKey = CategoryId | 'manual' | 'picked';
+export const chipKey = (item: ReviewItem): ChipKey => (isManual(item) ? 'manual' : isPicked(item) ? 'picked' : item.finding.category);
 
 export interface ChipCount {
   key: ChipKey;
@@ -28,7 +33,7 @@ export interface ChipCount {
 type Snapshot = ReviewItem[][]; // per page; items are never mutated, only replaced
 
 /** What one step did, seen going forward: an item was masked, shown, added or deleted. */
-export type ChangeKind = 'masked' | 'shown' | 'added' | 'deleted';
+export type ChangeKind = 'masked' | 'shown' | 'added' | 'deleted' | 'labelled';
 export interface Change {
   page: number;
   id: number;
@@ -52,6 +57,7 @@ export function diffSnapshots(from: Snapshot, to: Snapshot): Change[] {
       const old = before.get(id);
       if (!old) out.push({ page, id, kind: 'added', item });
       else if (old.enabled !== item.enabled) out.push({ page, id, kind: item.enabled ? 'masked' : 'shown', item });
+      else if (old.label !== item.label) out.push({ page, id, kind: 'labelled', item });
     }
     for (const [id, item] of before) if (!after.has(id)) out.push({ page, id, kind: 'deleted', item });
   }
@@ -207,11 +213,63 @@ export class ReviewModel {
     return item;
   }
 
+  /** A tap in the page-text view (see review/text.ts), as one undoable step. */
+  applyPlan(page: number, plan: { enable: number[]; disable: number[]; remove: number[]; add: BBox[] }): boolean {
+    const items = this.pages[page];
+    if (!items || !(plan.enable.length + plan.disable.length + plan.remove.length + plan.add.length)) return false;
+    const next = items
+      .filter((i) => !(plan.remove.includes(i.id) && isUserAdded(i)))
+      .map((i) => (plan.enable.includes(i.id) && !i.enabled ? { ...i, enabled: true } : plan.disable.includes(i.id) && i.enabled ? { ...i, enabled: false } : i));
+    this.commit(this.withPage(page, [...next, ...plan.add.map((b) => this.picked(b))]));
+    return true;
+  }
+
+  /** Masks places picked from the page text, on any number of pages, as one undoable step. */
+  addPicked(byPage: { page: number; boxes: BBox[] }[]): number {
+    const next = this.pages.map((p) => p);
+    let n = 0;
+    for (const { page, boxes } of byPage) {
+      if (!next[page] || !boxes.length) continue;
+      next[page] = [...next[page], ...boxes.map((b) => this.picked(b))];
+      n += boxes.length;
+    }
+    if (n) this.commit(next);
+    return n;
+  }
+
+  private picked(bbox: BBox): ReviewItem {
+    return { id: this.nextId++, enabled: true, finding: { category: 'custom', bbox, source: 'picked', confidence: 1 } };
+  }
+
+  /** Writes (or with an empty text removes) the label of one mask. */
+  setLabel(page: number, id: number, label: string): boolean {
+    const text = label.trim().slice(0, config.redaction.labelMaxLength) || undefined;
+    const item = this.find(page, id);
+    if (!item || item.label === text) return false;
+    this.commit(this.withPage(page, this.pages[page].map((i) => (i.id === id ? { ...i, label: text } : i))));
+    return true;
+  }
+
+  /** Labels every mask that has none, or with `null` removes all labels; one undoable step. */
+  labelAll(textFor: ((item: ReviewItem) => string) | null): boolean {
+    let changed = false;
+    const next = this.pages.map((items) =>
+      items.map((i) => {
+        const label = textFor ? (i.label ?? textFor(i)) : undefined;
+        if (label === i.label) return i;
+        changed = true;
+        return { ...i, label };
+      }),
+    );
+    if (changed) this.commit(next);
+    return changed;
+  }
+
   /** Deletes a hand-drawn mask. Findings from the detectors are switched off instead (see toggleItem). */
   removeManual(page: number, id: number): boolean {
     const items = this.pages[page];
     const item = items?.find((i) => i.id === id);
-    if (!item || !isManual(item)) return false;
+    if (!item || !isUserAdded(item)) return false;
     this.commit(this.withPage(page, items.filter((i) => i.id !== id)));
     return true;
   }

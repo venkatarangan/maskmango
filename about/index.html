@@ -74,9 +74,11 @@
       <section aria-labelledby="how">
         <h2 id="how">How it works</h2>
         <ol>
-          <li>Drop a photo (JPEG, PNG, WebP) or a PDF onto the page, or press <strong>Choose file</strong>.</li>
-          <li>MaskMango reads the text on your device, using the PDF's own text or on-device OCR, and looks for sensitive items with pattern checks (such as the Aadhaar and card-number checksums) and field labels.</li>
-          <li>The details it finds are painted over with solid colour and noise, so the original pixels are destroyed. PDFs are rebuilt from the masked pages, without a text layer or metadata. Photos are re-saved without EXIF or location data.</li>
+          <li>Drop a photo (JPEG, PNG, WebP) or a PDF onto the page, or press Choose file.</li>
+          <li>MaskMango reads the page on your device, using the PDF’s own text and on-device OCR (for scans, photos, filled-in forms, typed notes, stamps and text drawn as shapes). It looks for sensitive items with pattern checks (such as the Aadhaar and card-number checksums) and field labels, and for faces, number plates, QR codes and barcodes with small models and readers that run in your browser.</li>
+          <li>The details it finds are painted over with solid colour and noise, so the original pixels are destroyed. PDFs are rebuilt from the masked pages, without a text layer or the original’s metadata. Photos are re-saved without EXIF or location data.</li>
+          <li>Check the result. Press Edit to show a mask or draw your own. Press Page text to read what was found on each page, mask any word or line, find a word on every page, and write labels such as [NAME] on the masks.</li>
+          <li>Press Double-check to have the finished file read again; it lists what it can still find.</li>
           <li>Download the result, in the same format as the original, under a random file name (you can keep the original name instead).</li>
         </ol>
       </section>
@@ -96,7 +98,7 @@
         <p>
           Detection is best effort. MaskMango can miss things, especially in poor scans, unusual layouts and handwriting, and it
           can mask things that are not sensitive. <strong>Always review the result before you share it.</strong> Files can be up
-          to 10 MB, and PDFs up to 50 pages.
+          to 10 MB, and PDFs up to 50 pages. The size of a mask still hints at how long the hidden text was. Text in Indian languages is read only for the languages you add in Settings.
         </p>
       </section>
 

@@ -87,7 +87,7 @@ try {
     await shot(page, '03-result.png', { fullPage: true });
 
     // Edit mode with one mask shown (tap it) and one drawn by hand.
-    await page.getByRole('switch', { name: 'Edit' }).check();
+    await page.getByTestId('edit-toggle').click();
     const sidecar = JSON.parse(fs.readFileSync(fx('payslip.json'), 'utf8'));
     const canvas = await page.getByTestId('page-canvas').boundingBox();
     const at = (b) => ({ x: canvas.x + ((b.x + b.w / 2) / sidecar.pageSizePt[0]) * canvas.width, y: canvas.y + ((b.y + b.h / 2) / sidecar.pageSizePt[1]) * canvas.height });
@@ -95,11 +95,27 @@ try {
     const p = at(email.bbox);
     await page.mouse.click(p.x, p.y);
     await page.waitForTimeout(400);
-    await page.getByRole('status').filter({ hasText: /Edit mode/ }).scrollIntoViewIfNeeded();
+    await page.locator('.edit-hint').scrollIntoViewIfNeeded();
     await page.waitForTimeout(300);
     await shot(page, '04-edit.png', { fullPage: true });
     await page.mouse.click(p.x, p.y); // mask it again, so the Double-check below has nothing to report
-    await page.getByRole('switch', { name: 'Edit' }).uncheck();
+    await page.getByTestId('edit-toggle').click();
+
+    // Page text beside the preview, with labels on the masks.
+    await page.getByTestId('text-toggle').click();
+    await page.getByRole('button', { name: 'Labels', exact: true }).click();
+    await page.getByRole('button', { name: 'Label all masks' }).click();
+    await page.getByTestId('text-panel').getByRole('button', { name: 'Text', exact: true }).click();
+    await page.waitForTimeout(800);
+    // a taller window, not a full-page shot: the pinned buttons then sit at the bottom, clear of the panel
+    await page.setViewportSize({ width: 1280, height: 1240 });
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.waitForTimeout(600);
+    await shot(page, '09-page-text.png');
+    await page.setViewportSize(desktop.viewport);
+    await page.getByRole('button', { name: 'Labels', exact: true }).click();
+    await page.getByRole('button', { name: 'Remove labels' }).click();
+    await page.getByTestId('text-toggle').click();
 
     // Double-check.
     await page.getByRole('button', { name: 'Double-check' }).click();
@@ -159,6 +175,6 @@ try {
 const magick = spawnSync('magick', ['-version']).status === 0 ? 'magick' : spawnSync('convert', ['-version']).status === 0 ? 'convert' : null;
 for (const file of written) {
   const before = fs.statSync(file).size;
-  if (magick) spawnSync(magick, [file, '-strip', '-colors', '192', '-dither', 'None', '-define', 'png:compression-level=9', `PNG8:${file}`]);
+  if (magick) spawnSync(magick, [file, '-strip', '-dither', 'None', '-colors', '192', '-define', 'png:compression-level=9', `PNG8:${file}`]);
   console.log(`${path.relative(root, file)}  ${(before / 1024).toFixed(0)} KB -> ${(fs.statSync(file).size / 1024).toFixed(0)} KB`);
 }

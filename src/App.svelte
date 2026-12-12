@@ -41,7 +41,7 @@
 {:else}
   <div class="home">
     <p class="lede intro"><a href="/about/">Mask Mango</a> is a free, open-source tool that automatically masks sensitive information right in your browser.</p>
-    <p class="lede">Hide Aadhaar, PAN, passport and Social Security (SSN) numbers, phone numbers, names and addresses in photos and PDFs.</p>
+    <p class="lede">Hide Aadhaar, PAN, passport and Social Security (SSN) numbers, phone numbers, names, addresses, faces and QR codes in photos and PDFs.</p>
     <DropZone />
     {#if suggestion}
       <p class="hint" data-testid="language-hint">
@@ -53,6 +53,7 @@
       <Icon name="lock" />
       <span>Your files never leave your device: no upload, no sign-up, no ads, no tracking.</span>
     </p>
+    <p class="hint">Check the result, pick anything else to hide from the page’s text, label the masks if you like, then download a copy under a random file name.</p>
     <div class="home-note">
       <p class="why">
         <q>I wanted a simple way to hide those details before sharing the file.</q>

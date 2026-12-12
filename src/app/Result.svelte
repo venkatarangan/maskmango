@@ -9,6 +9,7 @@
   import Icon from './Icon.svelte';
   import Viewer from './Viewer.svelte';
   import VerifyPanel from './VerifyPanel.svelte';
+  import TextPanel from './TextPanel.svelte';
 
   let { result: input }: { result: ProcessResult } = $props();
   // A new result remounts this view (see App.svelte), so the initial value is the one we want.
@@ -42,7 +43,7 @@
   $effect(() => {
     if (!session.edit) session.resumePrebuild();
   });
-  const label = (key: string) => (key === 'manual' ? 'Drawn boxes' : chipLabel(key, config.categories.find((c) => c.id === key)?.label ?? key));
+  const label = (key: string) => chipLabel(key, config.categories.find((c) => c.id === key)?.label ?? key);
 
   // The Edit button turns into Commit while editing: pressing it again ends Edit mode (the edits are already applied).
   function toggleEdit() {
@@ -73,7 +74,7 @@
 
 <svelte:window onkeydown={onKey} />
 
-<section class="result review" aria-labelledby="result-title">
+<section class="result review" class:split={session.textOpen} aria-labelledby="result-title">
   <h1 id="result-title">Your masked {result.kind === 'pdf' ? 'PDF' : 'photo'} is ready</h1>
   <p class="filename">{session.fileName}</p>
 
@@ -113,6 +114,9 @@
       <Icon name={session.edit ? 'check' : 'edit'} />
       {session.edit ? 'Commit' : 'Edit'}
     </button>
+    <button type="button" class="btn btn-outlined text-btn" aria-pressed={session.textOpen} title="Advanced editing: see the text of each page, pick what to mask and label masks" data-testid="text-toggle" onclick={() => (session.textOpen = !session.textOpen)}>
+      {session.textOpen ? 'Close page text' : 'Page text'}
+    </button>
   </div>
 
   <div class="toolbar tools" role="toolbar" aria-label="Editing and zoom">
@@ -131,9 +135,12 @@
     </p>
   {/if}
 
-  <div class="preview">
-    <Viewer {session} />
-    {#if session.showOriginal}<span class="badge" role="status">Original, not masked</span>{/if}
+  <div class="review-body">
+    <div class="preview">
+      <Viewer {session} />
+      {#if session.showOriginal}<span class="badge" role="status">Original, not masked</span>{/if}
+    </div>
+    {#if session.textOpen}<TextPanel {session} />{/if}
   </div>
 
   {#if result.sceneKind}<p class="hint" data-testid="photo-mode">Photo mode: faces, number plates and small text on signs were searched for as well. Check the preview, since far-away or blurred ones can be missed.</p>{/if}

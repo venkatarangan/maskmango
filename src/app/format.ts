@@ -27,6 +27,8 @@ const CHIP_LABELS: Record<string, string> = {
   qr: 'QR code',
   face: 'Face',
   vehicle_plate: 'Number plate',
+  manual: 'Drawn boxes',
+  picked: 'Picked text',
 };
 
 export function chipLabel(category: string, fallback: string): string {

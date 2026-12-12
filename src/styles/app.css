@@ -657,3 +657,143 @@ button.link {
   text-decoration: underline;
   cursor: pointer;
 }
+
+/* ---- Page text (advanced editing): beside the preview on a wide screen, in its place on a narrow one ---- */
+.review-body {
+  width: 100%;
+  min-width: 0;
+}
+.result.review.split .review-body .preview {
+  display: none;
+}
+@media (min-width: 1000px) {
+  .result.review.split {
+    width: min(1340px, 100%);
+  }
+  .result.review.split .review-body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 400px;
+    align-items: start;
+    gap: 12px;
+  }
+  .result.review.split .review-body .preview {
+    display: block;
+  }
+}
+.text-panel {
+  max-height: min(78vh, 1100px);
+  overflow: auto;
+  padding: 12px;
+  border: 1px solid var(--outline);
+  border-radius: 12px;
+  background: var(--surface);
+  text-align: left;
+}
+.text-panel .tabs {
+  display: flex;
+  gap: 8px;
+}
+.text-panel .tabs button,
+.text-panel .word,
+.text-panel .line-btn {
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  border: 1px solid var(--outline);
+  border-radius: 6px;
+  background: transparent;
+}
+.text-panel .tabs button {
+  min-height: 36px;
+  padding: 0 16px;
+}
+.text-panel .tabs button[aria-pressed='true'] {
+  border-color: var(--mango);
+  background: var(--mango-tint);
+  color: var(--mango-ink);
+  font-weight: 600;
+}
+.text-panel .note {
+  margin: 10px 0;
+  color: var(--text-2);
+  font-size: 14px;
+}
+.text-panel .find {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+.text-panel input[type='search'],
+.text-panel input[type='text'] {
+  flex: 1 1 160px;
+  min-width: 0;
+  min-height: 40px;
+  padding: 0 10px;
+  font: inherit;
+  color: inherit;
+  border: 1px solid var(--outline);
+  border-radius: 8px;
+  background: var(--bg);
+}
+.text-panel .lines,
+.text-panel .label-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.text-panel .lines li {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--outline);
+}
+.text-panel .line-btn {
+  flex: 0 0 auto;
+  min-height: 32px;
+  padding: 0 8px;
+  color: var(--text-2);
+  font-size: 13px;
+}
+.text-panel .words {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-width: 0;
+}
+.text-panel .word {
+  min-height: 32px;
+  padding: 0 6px;
+  overflow-wrap: anywhere;
+}
+.text-panel .word[aria-pressed='true'] {
+  border-color: #1c1c1c;
+  background: #1c1c1c;
+  color: #f2f2f2;
+}
+.text-panel .word.hidden-word {
+  border: 2px dotted var(--danger);
+}
+.text-panel .label-list label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 0;
+}
+.text-panel .label-list span {
+  flex: 0 0 130px;
+}
+.text-panel .label-list li.off span {
+  color: var(--text-2);
+}
+.text-panel button:focus-visible {
+  outline: 3px solid var(--mango);
+  outline-offset: 2px;
+}
+
+/* the one-line "what happens next" note on the home page */
+.home > .hint {
+  max-width: 560px;
+}

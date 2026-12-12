@@ -160,6 +160,10 @@ export const config = {
     noiseAmplitude: { low: 12, medium: 24, high: 40 }, // grey +/- levels; medium is from the spec, low/high are assumptions
     paddingRatio: 0.15, // of line height
     minPaddingPx: 3,
+    labelColour: '#f2f2f2', // text written on a mask
+    labelMinPx: 6, // a mask too small for this gets no label
+    labelMaxPx: 36,
+    labelMaxLength: 30,
   },
 
   output: {
