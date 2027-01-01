@@ -13,25 +13,30 @@ const browser = await chromium.launch();
 const page = await browser.newPage();
 await page.setContent('<html><body></body></html>');
 
-/** Draws the logo onto a white square of `size`, with `pad` (fraction of size) around it. */
-async function icon(size, pad) {
+/**
+ * Draws the logo onto a square of `size`, with `pad` (fraction of size) around it. Transparent unless `bg` is given:
+ * iOS paints transparent pixels black, and a maskable icon must fill the whole shape the launcher crops.
+ */
+async function icon(size, pad, bg = null) {
   const b64 = await page.evaluate(
-    async ({ logoUrl, size, pad }) => {
+    async ({ logoUrl, size, pad, bg }) => {
       const img = new Image();
       img.src = logoUrl;
       await img.decode();
       const c = document.createElement('canvas');
       c.width = c.height = size;
       const g = c.getContext('2d');
-      g.fillStyle = '#ffffff';
-      g.fillRect(0, 0, size, size);
+      if (bg) {
+        g.fillStyle = bg;
+        g.fillRect(0, 0, size, size);
+      }
       g.imageSmoothingEnabled = true;
       g.imageSmoothingQuality = 'high';
       const inner = size * (1 - 2 * pad);
       g.drawImage(img, size * pad, size * pad, inner, inner);
       return c.toDataURL('image/png').split(',')[1];
     },
-    { logoUrl, size, pad },
+    { logoUrl, size, pad, bg },
   );
   return Buffer.from(b64, 'base64');
 }
@@ -41,10 +46,10 @@ const out = (rel, buf) => {
   console.log(`${rel.padEnd(36)} ${(buf.length / 1024).toFixed(1)} KB`);
 };
 out('public/favicon.png', await icon(48, 0));
-out('public/icons/apple-touch-icon.png', await icon(180, 0.06));
+out('public/icons/apple-touch-icon.png', await icon(180, 0.06, '#ffffff'));
 out('public/icons/icon-192.png', await icon(192, 0));
 out('public/icons/icon-512.png', await icon(512, 0));
 // Maskable icons must keep the artwork inside the central 80% safe zone.
-out('public/icons/icon-maskable-512.png', await icon(512, 0.14));
+out('public/icons/icon-maskable-512.png', await icon(512, 0.14, '#ffffff'));
 
 await browser.close();
