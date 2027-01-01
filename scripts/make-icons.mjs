@@ -13,6 +13,7 @@ const names = {
   download: 'download',
   share: 'share',
   camera: 'photo_camera',
+  install: 'install_desktop',
   prev: 'chevron_left',
   next: 'chevron_right',
   visibility: 'visibility',

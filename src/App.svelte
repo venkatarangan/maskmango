@@ -6,6 +6,7 @@
   import Working from './app/Working.svelte';
   import Result from './app/Result.svelte';
   import Icon from './app/Icon.svelte';
+  import InstallApp from './app/InstallApp.svelte';
   import { job, submitFile } from './app/job.svelte';
   import { takeSharedFile } from './app/share';
   import { settings } from './app/settings.svelte';
@@ -53,6 +54,7 @@
       <Icon name="lock" />
       <span>Your files never leave your device: no upload, no sign-up, no ads, no tracking.</span>
     </p>
+    <InstallApp />
     <p class="hint">Check the result, tap a word or search to hide more, label the masks or keep a number’s last 4 digits, then download a copy under a random file name.</p>
     <div class="home-note">
       <p class="why">

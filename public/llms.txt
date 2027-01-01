@@ -1,0 +1,16 @@
+# MaskMango
+
+> A free, open-source web app that masks personal details in photos and PDFs. It runs entirely in the browser: files are never uploaded.
+
+- Masks Aadhaar, PAN, passport, Social Security (SSN) and other ID numbers, phone numbers, emails, names, addresses, faces, vehicle number plates, QR codes and barcodes.
+- Input: JPEG, PNG, WebP or PDF, up to 10 MB and 50 pages. Output is in the same format.
+- Masked areas are painted over, so the original pixels are destroyed. PDFs are rebuilt without a text layer or the original metadata; photos are re-saved without EXIF or location data.
+- No account, no ads, no analytics, no cookies. Works offline after the first visit and can be installed to a phone or computer.
+- Detection is best effort and can miss things, especially in poor scans and handwriting. Review the result before sharing it.
+
+## Pages
+
+- [App](https://mask.mangoidiots.com/): drop a file and mask it
+- [About](https://mask.mangoidiots.com/about/): how it works, limits and credits
+- [Privacy policy](https://mask.mangoidiots.com/privacy/): what is stored and what is not
+- [Source code](https://github.com/venkatarangan/maskmango): MIT licence

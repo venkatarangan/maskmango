@@ -4,7 +4,7 @@ const MB = 1024 * 1024;
 
 test('home page shows the promise, the drop zone and the privacy line', async ({ page }) => {
   await page.goto('/');
-  await expect(page).toHaveTitle('MaskMango');
+  await expect(page).toHaveTitle(/^MaskMango/);
   await expect(page.getByRole('link', { name: 'MaskMango home' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Source code' })).toHaveAttribute('href', 'https://github.com/venkatarangan/maskmango');
   await expect(page.getByRole('heading', { name: 'Drop a photo or PDF here' })).toBeVisible();

@@ -54,6 +54,9 @@ export default defineConfig({
       injectRegister: 'script', // external registerSW.js, so the CSP needs no inline script
       includeAssets: ['favicon.png', 'brand/mangoidiots-logo.png', 'icons/apple-touch-icon.png'],
       manifest: {
+        id: '/',
+        lang: 'en',
+        categories: ['utilities', 'productivity', 'security'],
         name: 'MaskMango',
         short_name: 'MaskMango',
         description: 'Hide Aadhaar, PAN, passport numbers, phones, names and addresses in photos and PDFs. Your files never leave your device.',
@@ -66,6 +69,11 @@ export default defineConfig({
           { src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' },
           { src: '/icons/icon-512.png', sizes: '512x512', type: 'image/png' },
           { src: '/icons/icon-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+        ],
+        // Shown in the browser's richer install dialog.
+        screenshots: [
+          { src: '/screenshots/phone.png', sizes: '780x1688', type: 'image/png', form_factor: 'narrow', label: 'A masked PDF on a phone' },
+          { src: '/screenshots/wide.png', sizes: '1280x860', type: 'image/png', form_factor: 'wide', label: 'The MaskMango home screen' },
         ],
         // Web Share Target: the installed app appears in the phone's Share sheet.
         // share-target-sw.js stores the file briefly; the page reads and deletes it (src/app/share.ts).
@@ -82,7 +90,7 @@ export default defineConfig({
         // vision engines (QR reader, ONNX runtime and the face, plate and text models) are cached the first time they are needed
         // instead (see runtimeCaching); the app fetches the right OCR core when it is idle.
         globPatterns: ['**/*.{js,mjs,css,html,wasm,png,svg,webmanifest}', 'ocr/lang/eng.traineddata.gz', 'pdfjs/standard_fonts/*'],
-        globIgnores: ['ocr/core/**', 'pdfjs/cmaps/**', 'vision/**'],
+        globIgnores: ['screenshots/**', 'ocr/core/**', 'pdfjs/cmaps/**', 'vision/**'],
         maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
         runtimeCaching: [
           {

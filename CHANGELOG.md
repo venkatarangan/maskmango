@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- "Add to Home Screen" / "Install app" button on the home page, with steps for browsers that cannot prompt.
+- Home-screen tags for iPhone and Android, manifest screenshots.
+- Search and sharing: fuller page title, structured data, Twitter tags, `sitemap.xml`, `llms.txt`.
+
 ## 0.7.0: public release (December 2026)
 
 MaskMango hides personal details in photos and PDFs, entirely in your browser.
